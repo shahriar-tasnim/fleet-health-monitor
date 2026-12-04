@@ -13,14 +13,15 @@ def heartbeat_timed_out(health: RobotHealth, now: float, timeout_s: float = 3.0)
     return (now - health.last_rx_time) >= timeout_s
 
 
-def sensor_frozen(health: RobotHealth, now: float, window_s: float = 5.0) -> bool:
+def sensor_frozen(health: RobotHealth, window_s: float = 5.0) -> bool:
     """True when sensor_value has been exactly the same for window_s seconds.
 
     A real sensor always has a little noise, so an identical value means it is stuck.
+    Measured up to the latest heartbeat, not up to now: no data is not evidence.
     """
-    if health.sensor_since is None:
+    if health.sensor_since is None or health.last_rx_time is None:
         return False
-    return (now - health.sensor_since) >= window_s
+    return (health.last_rx_time - health.sensor_since) >= window_s
 
 
 def battery_low(health: RobotHealth, low_pct: float = 20.0, clear_pct: float = 25.0) -> bool:
@@ -36,12 +37,15 @@ def battery_low(health: RobotHealth, low_pct: float = 20.0, clear_pct: float = 2
     return hb.battery_pct < low_pct
 
 
-def motor_stalled(health: RobotHealth, now: float, window_s: float = 2.0) -> bool:
-    """True when motion is commanded but the encoders have not moved for window_s seconds."""
+def motor_stalled(health: RobotHealth, window_s: float = 2.0) -> bool:
+    """True when motion is commanded but the encoders have not moved for window_s seconds.
+
+    Measured up to the latest heartbeat, not up to now: a silent robot is OFFLINE, not stalled.
+    """
     hb = health.last_heartbeat
     if hb is None or not hb.motion_commanded or health.encoder_since is None:
         return False
-    return (now - health.encoder_since) >= window_s
+    return (health.last_rx_time - health.encoder_since) >= window_s
 
 
 def estop_pressed(health: RobotHealth) -> bool:

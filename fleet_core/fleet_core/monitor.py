@@ -51,12 +51,11 @@ class FleetMonitor:
 
             timed_out = detectors.heartbeat_timed_out(h, now, self.timeout_s)
             h.set_fault(FaultType.HEARTBEAT_TIMEOUT, timed_out)
-            # No data means no freeze verdict: a silent robot is OFFLINE, not frozen.
             h.set_fault(FaultType.SENSOR_FREEZE,
-                        not timed_out and detectors.sensor_frozen(h, now, self.freeze_s))
+                        detectors.sensor_frozen(h, self.freeze_s))
             h.set_fault(FaultType.LOW_BATTERY, detectors.battery_low(
                 h, self.low_battery_pct, self.battery_clear_pct))
-            h.set_fault(FaultType.MOTOR_STALL, detectors.motor_stalled(h, now, self.stall_s))
+            h.set_fault(FaultType.MOTOR_STALL, detectors.motor_stalled(h, self.stall_s))
             h.set_fault(FaultType.ESTOP, detectors.estop_pressed(h))
 
             after = h.active_faults | h.latched_faults

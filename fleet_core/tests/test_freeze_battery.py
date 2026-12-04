@@ -16,7 +16,7 @@ def set_fault(health, fault, active):
 
 def update(health, now):
     """What FleetMonitor will do each tick (Step 5), done by hand here."""
-    set_fault(health, FaultType.SENSOR_FREEZE, sensor_frozen(health, now))
+    set_fault(health, FaultType.SENSOR_FREEZE, sensor_frozen(health))
     set_fault(health, FaultType.LOW_BATTERY, battery_low(health))
     return health.compute_state()
 

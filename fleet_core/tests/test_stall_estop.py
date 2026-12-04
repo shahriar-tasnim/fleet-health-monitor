@@ -10,7 +10,7 @@ def hb(stamp, ticks=0, moving=True, estop=False):
 
 def update(health, now):
     """What FleetMonitor will do each tick (Step 5), done by hand here."""
-    health.set_fault(FaultType.MOTOR_STALL, motor_stalled(health, now))
+    health.set_fault(FaultType.MOTOR_STALL, motor_stalled(health))
     health.set_fault(FaultType.ESTOP, estop_pressed(health))
     return health.compute_state()
 

@@ -83,3 +83,12 @@ def test_summary_counts_add_up():
     assert s["UNKNOWN"] == 1 and s["HEALTHY"] == 1
     assert s["DEGRADED"] == 1 and s["FAULTED"] == 1 and s["OFFLINE"] == 0
     assert sum(v for k, v in s.items() if k != "total") == s["total"] == 4
+
+
+def test_silent_moving_robot_is_offline_not_stalled():
+    mon = FleetMonitor()
+    run(mon, "r1", 0.0, 1.0, moving=True)             # driving normally
+    for t in (2.0, 3.0, 3.5, 4.0, 5.0, 8.0):          # then silent
+        mon.evaluate(now=t)
+    assert mon.robots["r1"].state == HealthState.OFFLINE
+    assert not any(e.fault == FaultType.MOTOR_STALL for e in mon.events)
