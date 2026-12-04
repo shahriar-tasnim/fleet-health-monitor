@@ -1,4 +1,5 @@
 """Fault detectors: small pure functions. Time is always passed in."""
+from .models import FaultType
 from .robot_health import RobotHealth
 
 
@@ -10,3 +11,26 @@ def heartbeat_timed_out(health: RobotHealth, now: float, timeout_s: float = 3.0)
     if health.last_rx_time is None:
         return False
     return (now - health.last_rx_time) >= timeout_s
+
+
+def sensor_frozen(health: RobotHealth, now: float, window_s: float = 5.0) -> bool:
+    """True when sensor_value has been exactly the same for window_s seconds.
+
+    A real sensor always has a little noise, so an identical value means it is stuck.
+    """
+    if health.sensor_since is None:
+        return False
+    return (now - health.sensor_since) >= window_s
+
+
+def battery_low(health: RobotHealth, low_pct: float = 20.0, clear_pct: float = 25.0) -> bool:
+    """True when the battery is low, with hysteresis.
+
+    Raise below low_pct; once raised, stay raised until the battery is above clear_pct.
+    """
+    hb = health.last_heartbeat
+    if hb is None:
+        return False
+    if FaultType.LOW_BATTERY in health.active_faults:
+        return hb.battery_pct <= clear_pct
+    return hb.battery_pct < low_pct
