@@ -1,0 +1,21 @@
+# Fleet Health Monitor - Python packages for the whole project (Steps 1-21)
+# Target: Ubuntu 24.04, ROS 2 Jazzy, system Python 3.12
+# Install INSIDE the project venv created with --system-site-packages:
+#   source /opt/ros/jazzy/setup.bash
+#   source .venv/bin/activate
+#   pip install -r requirements.txt
+#
+# Do NOT pip-install rclpy or any ROS package: they come from apt (/opt/ros/jazzy).
+
+# --- Simulation (Week 2+) ---
+mujoco==4.1.0            # physics + optional viewer; also pulls glfw, pyopengl
+numpy==1.26.4            # same version as Ubuntu 24.04's python3-numpy, so ROS and MuJoCo agree
+
+# --- Telemetry (Week 3) ---
+prometheus-client==0.26.0  # /metrics endpoint on port 8000
+paho-mqtt==2.2.0           # MQTT publisher (v2 callback API)
+
+# --- Testing and quality (Week 1+) ---
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6
