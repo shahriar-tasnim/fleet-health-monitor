@@ -74,4 +74,14 @@ fleet_core from fleet_core/fleet_core/__init__.py.
   root imports the outer `fleet_core/` folder as an empty namespace package
   (`__file__` is None). pytest and other directories are fine. Run ad-hoc checks
   from elsewhere, or use `pytest`.
+- **Deactivate Conda first.** If a Conda env (e.g. `(base)`) is active, `python`/`pip`
+  may resolve to Conda instead of .venv. Run `conda deactivate` until no env shows,
+  then source ROS and the venv; confirm with `which python`.
+- **Docker group needs a fresh login shell.** After `usermod -aG docker`, shells
+  started before re-login still get "permission denied"; open a new terminal,
+  or use `newgrp docker`.
+- **Disk is tight (30 GB root, ~1 GB free on 2026-12-04).** The Step 7 Docker image
+  (ros:jazzy-ros-base + MuJoCo) takes ~1.8 GB; a test build filled the disk once.
+  Check `df -h /` first and keep 4 GB free; `pip cache purge` (~700 MB) and
+  `docker image rm <old test images>` are the safe things to reclaim.
 - `pip check` also lists `pynacl requires cffi` from ~/.local; unrelated, ignore.
