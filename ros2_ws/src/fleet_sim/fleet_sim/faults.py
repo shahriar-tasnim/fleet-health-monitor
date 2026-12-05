@@ -6,7 +6,7 @@ from heartbeats alone:
     HEARTBEAT_TIMEOUT  radio dies: the robot stops safely and goes silent
     SENSOR_FREEZE      the rangefinder reports the same value forever
     MOTOR_STALL        wheels jam: the robot keeps commanding motion but does not move
-    LOW_BATTERY        the battery suddenly drops to 15 %
+    LOW_BATTERY        the battery suddenly drops to 15 % (turning it off restores it)
     ESTOP              someone hits the E-stop: the robot stops and reports it
 """
 KNOWN = ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP")

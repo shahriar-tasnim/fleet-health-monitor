@@ -72,6 +72,11 @@ def make_nodes(context):
         # The fleet manager: makes orders, assigns them, sends robots to charge.
         nodes.append(Node(package="fleet_sim", executable="dispatcher", name="fleet_dispatcher",
                           output="screen"))
+    if LaunchConfiguration("control").perform(context).lower() == "true":
+        # Operator buttons (E-stop, reset, test faults) at http://localhost:8001,
+        # also shown inside the Grafana dashboard.
+        nodes.append(Node(package="fleet_sim", executable="control_panel", name="fleet_control",
+                          output="screen"))
     if viewer:
         # One window with the whole fleet; ring colour = health state.
         nodes.append(Node(
@@ -88,6 +93,8 @@ def generate_launch_description():
         DeclareLaunchArgument("robots", default_value="3", description="number of robots"),
         DeclareLaunchArgument("viewer", default_value="false",
                               description="open one MuJoCo window showing the whole fleet"),
+        DeclareLaunchArgument("control", default_value="true",
+                              description="operator web page on http://localhost:8001"),
         DeclareLaunchArgument("jobs", default_value="true",
                               description="factory only: robots carry parts between stations"),
         DeclareLaunchArgument("world", default_value="factory",

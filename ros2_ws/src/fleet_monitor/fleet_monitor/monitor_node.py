@@ -2,6 +2,9 @@
 
     ros2 run fleet_monitor monitor_node
     ros2 service call /fleet/clear_fault fleet_interfaces/srv/ClearFault "{robot_id: r2, fault: MOTOR_STALL}"
+
+Telemetry: Prometheus metrics on http://localhost:8000/metrics and MQTT on fleet/# (see
+telemetry.py). Turn them off with -p metrics_port:=0 or -p mqtt_host:="".
 """
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -11,6 +14,7 @@ from fleet_interfaces.srv import ClearFault
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
+from fleet_monitor import telemetry
 from fleet_monitor.convert import event_to_msg, heartbeat_from_msg, summary_to_msg
 
 
@@ -37,7 +41,32 @@ class MonitorNode(Node):
         self.create_service(ClearFault, "/fleet/clear_fault", self.on_clear_fault)
         self.create_timer(0.1, self.evaluate)            # 10 Hz
         self.create_timer(1.0, self.publish_summary)     # 1 Hz
+        self.metrics = self.start_metrics(self.declare_parameter("metrics_port", 8000).value)
+        self.mqtt = self.start_mqtt(self.declare_parameter("mqtt_host", "localhost").value,
+                                    self.declare_parameter("mqtt_port", 1883).value)
         self.get_logger().info("fleet monitor up")
+
+    def start_metrics(self, port):
+        if not port:
+            return None
+        try:
+            exporter = telemetry.MetricsExporter(port)
+        except (ImportError, OSError) as e:          # library missing or port taken
+            self.get_logger().warning(f"Prometheus metrics off: {e}")
+            return None
+        self.get_logger().info(f"Prometheus metrics on http://localhost:{port}/metrics")
+        return exporter
+
+    def start_mqtt(self, host, port):
+        if not host:
+            return None
+        try:
+            publisher = telemetry.MqttPublisher(host, port)
+        except (ImportError, OSError) as e:
+            self.get_logger().warning(f"MQTT off: {e}")
+            return None
+        self.get_logger().info(f"MQTT publishing to {host}:{port} on fleet/#")
+        return publisher
 
     def now(self) -> float:
         """Node clock in seconds. All fleet_core times come from here (receive time)."""
@@ -55,9 +84,21 @@ class MonitorNode(Node):
         self.get_logger().info(f"{event.robot_id}: {event.old_state.value} -> "
                                f"{event.new_state.value} ({fault} {event.detail})")
         self.event_pub.publish(event_to_msg(event))
+        if self.metrics is not None:
+            self.metrics.count_event(event)
+        if self.mqtt is not None:
+            self.mqtt.publish(*telemetry.event_message(event, self.now()))
 
     def publish_summary(self):
         self.summary_pub.publish(summary_to_msg(self.monitor, self.now()))
+        if self.metrics is None and self.mqtt is None:
+            return
+        rows = telemetry.fleet_rows(self.monitor)
+        if self.metrics is not None:
+            self.metrics.update(rows)
+        if self.mqtt is not None:
+            for row in rows:
+                self.mqtt.publish(*telemetry.state_message(row, self.now()), retain=True)
 
     def on_clear_fault(self, request, response):
         try:

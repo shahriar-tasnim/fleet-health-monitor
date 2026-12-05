@@ -48,22 +48,41 @@ def test_faulted_robot_loses_its_order_and_gets_no_work():
     assert len(d.tick(3.0)[0]) == 1
 
 
-def test_robot_drops_a_cancelled_order_but_keeps_what_it_carries():
+def test_robot_drops_a_cancelled_order_even_while_carrying():
     r = TaskRunner()
     r.assign("O1", "deliver", "raw stock", "RACK-B", "CNC-1")
     assert r.cancel("O1") and r.state == "idle"
     r.assign("O2", "deliver", "raw stock", "RACK-B", "CNC-1")
     r.state, r.carrying = "to_dropoff", True
-    assert not r.cancel("O2") and r.state == "to_dropoff"
+    assert r.cancel("O2") and r.state == "idle" and not r.carrying
+    r.assign("C3", "charge", "", "", "PAD-3")
+    assert not r.cancel("C3") and r.state == "to_charger"      # charging is never cancelled
 
 
-def test_lost_robot_carrying_a_part_can_come_back_and_finish():
+def test_broken_robot_carrying_a_part_has_its_order_re_picked():
+    d = Dispatcher()
+    d.on_status("r1", "idle", "", False, "NE", 90.0, 0.0)
+    (_, task), = d.tick(0.0)[0]
+    d.on_status("r1", "to_dropoff", task.task_id, True, task.pickup, 90.0, 1.0)
+    d.on_health("r1", "FAULTED")
+    send, logs = d.tick(1.5)
+    assert send[0] == ("r1", send[0][1]) and send[0][1].kind == "cancel"
+    assert "re-picked" in logs[0] and d.orders[0].task_id == task.task_id
+    d.on_status("r2", "idle", "", False, "NE", 90.0, 2.0)
+    send, _ = d.tick(2.0)
+    assert ("r2", d.robots["r2"].task) in send and d.robots["r2"].task.task_id == task.task_id
+    d.on_status("r1", "to_dropoff", task.task_id, True, "SE", 89.0, 4.0)   # missed the cancel
+    send, _ = d.tick(4.0)
+    assert any(rid == "r1" and t.kind == "cancel" for rid, t in send)     # so it is sent again
+
+
+def test_lost_robot_carrying_a_part_is_replaced_and_told_on_return():
     d = Dispatcher()
     d.on_status("r1", "idle", "", False, "NE", 90.0, 0.0)
     (_, task), = d.tick(0.0)[0]
     d.on_status("r1", "to_dropoff", task.task_id, True, task.pickup, 90.0, 1.0)
     _, logs = d.tick(7.0)                                # silent for 6 s
-    assert "on hold" in logs[0]
+    assert "lost contact" in logs[0] and "re-picked" in logs[0]
     assert "reconnected" in d.on_status("r1", "to_dropoff", task.task_id, True, "SE", 89.0, 9.0)[0]
-    d.on_status("r1", "idle", task.task_id, False, task.dropoff, 88.0, 20.0)
-    assert d.delivered == 1
+    send, _ = d.tick(9.5)
+    assert ("r1", send[0][1]) == send[0] and send[0][1].kind == "cancel"

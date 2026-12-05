@@ -5,7 +5,7 @@ import mujoco
 
 TICKS_PER_REV = 1024          # a typical wheel encoder resolution
 PEER_PARK = (50.0, 50.0)      # where unseen peers wait, far outside any world
-PEER_Z = 0.1                  # centre height of a peer's collision cylinder
+PEER_Z = 0.1                  # centre height of a peer's collision box
 
 
 class AMRSim:
@@ -20,7 +20,7 @@ class AMRSim:
             for k in range(peers):
                 body = spec.worldbody.add_body(
                     name=f"peer{k}", mocap=True, pos=[PEER_PARK[0] + k, PEER_PARK[1], PEER_Z])
-                body.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.23, 0.07, 0],
+                body.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.23, 0.23, 0.07],
                               rgba=[0.55, 0.57, 0.62, 1])
             self.model = spec.compile()
         else:

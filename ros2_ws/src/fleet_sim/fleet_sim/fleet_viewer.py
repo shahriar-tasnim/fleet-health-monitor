@@ -53,7 +53,7 @@ def build_fleet_model(models_dir: str, robot_ids, world: str = "factory.xml"):
         robot = mujoco.MjSpec.from_file(os.path.join(models_dir, "fleet_amr.xml"))
         # A carton on the deck, hidden (alpha 0) until the robot is carrying something.
         robot.body("base").add_geom(name="cargo", type=mujoco.mjtGeom.mjGEOM_BOX,
-                                    pos=[-0.06, 0, 0.2], size=[0.12, 0.13, 0.07],
+                                    pos=[0, 0, 0.21], size=[0.15, 0.15, 0.07],
                                     rgba=CARTON + [0], contype=0, conaffinity=0)
         arena.attach(robot, prefix=f"{robot_id}_", frame=arena.worldbody.add_frame())
     return arena.compile()

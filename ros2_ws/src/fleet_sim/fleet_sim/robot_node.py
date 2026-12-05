@@ -15,7 +15,7 @@ import random
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from ament_index_python.packages import get_package_share_directory
-from fleet_interfaces.msg import Heartbeat, Task, TaskStatus
+from fleet_interfaces.msg import FleetSummary, Heartbeat, Task, TaskStatus
 from fleet_interfaces.srv import InjectFault
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
@@ -72,6 +72,7 @@ class RobotNode(Node):
         self.faults = FaultInjector()
         self.motion_commanded = False
         self.last_sensor = 0.0
+        self.battery_before_fault = None
         self.viewer = None
         if use_viewer:
             import mujoco.viewer
@@ -90,6 +91,9 @@ class RobotNode(Node):
             self.create_subscription(Task, "/fleet/task", self.on_task, 20)
             self.create_timer(0.5, self.publish_status)
             self.last_status = None
+            # Which robots are broken down (FAULTED or OFFLINE), so we drive round them.
+            self.broken = set()
+            self.create_subscription(FleetSummary, "/fleet/summary", self.on_summary, 10)
         self.create_timer(POSE_PERIOD_S, self.publish_pose)
         self.create_service(InjectFault, f"/{self.robot_id}/inject_fault", self.on_inject_fault)
         self.get_logger().info(f"{self.robot_id} up, model {model}")
@@ -107,11 +111,20 @@ class RobotNode(Node):
         self.peer_xy[rid] = (p.x, p.y)
         self.sim.set_peer(self.peer_slot[rid], p.x, p.y, yaw_from_quat(q.w, q.x, q.y, q.z))
 
+    def on_summary(self, msg: FleetSummary):
+        self.broken = {r.robot_id for r in msg.robots
+                       if r.state in ("FAULTED", "OFFLINE") and r.robot_id != self.robot_id}
+
     def on_inject_fault(self, request, response):
         response.success, response.message = self.faults.set(
             request.fault, request.enable, self.last_sensor)
-        if response.success and request.enable and request.fault.strip().upper() == "LOW_BATTERY":
-            self.battery_pct = min(self.battery_pct, LOW_BATTERY_PCT)
+        if response.success and request.fault.strip().upper() == "LOW_BATTERY":
+            if request.enable:                   # sudden drop; remember the real level
+                self.battery_before_fault = self.battery_pct
+                self.battery_pct = min(self.battery_pct, LOW_BATTERY_PCT)
+            elif self.battery_before_fault is not None:   # fault removed: like a battery swap
+                self.battery_pct = max(self.battery_pct, self.battery_before_fault)
+                self.battery_before_fault = None
         self.get_logger().warning(f"fault injection: {response.message}")
         return response
 
@@ -141,16 +154,24 @@ class RobotNode(Node):
         self.last_status = (r.task_id, r.state, r.carrying)
 
     def clear_range(self, x, y, yaw):
-        """Distance to the nearest thing ahead: rangefinder ray, or a robot in our lane."""
-        return nearest(self.sim.range_m(), gap_ahead(x, y, yaw, self.peer_xy.values()))
+        """Distance to the nearest thing ahead: rangefinder ray, or a robot in our lane.
+
+        While passing a broken robot we are not in its lane any more, so only the
+        rangefinder watches it (it still stops us if we would actually hit it).
+        """
+        passing = self.runner is not None and self.runner.detour
+        others = [xy for rid, xy in self.peer_xy.items()
+                  if not (passing and rid in self.broken)]
+        return nearest(self.sim.range_m(), gap_ahead(x, y, yaw, others))
 
     def drive_pattern(self):
         """Follow the route if there is one; otherwise bounce off walls."""
         (x, y, _), quat = self.sim.pose()
         yaw = yaw_from_quat(*quat)
         if self.runner is not None:
+            broken = [xy for rid, xy in self.peer_xy.items() if rid in self.broken]
             return self.runner.command(x, y, yaw, self.clear_range(x, y, yaw), self.sim.time,
-                                       self.battery_pct, list(self.peer_xy.values()))
+                                       self.battery_pct, list(self.peer_xy.values()), broken)
         if self.route is not None:
             return self.route.command(x, y, yaw, self.clear_range(x, y, yaw))
         if self.sim.time < self.turn_until:

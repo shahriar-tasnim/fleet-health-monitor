@@ -1,7 +1,8 @@
 """Where things are in the factory, and which way robots may drive. No ROS, no MuJoCo.
 
 The AMR lane is one-way, counter-clockwise seen from above. Stations sit on the lane:
-a robot stops at one to load or unload, and robots behind it queue. The charging dock is
+a robot stops at one to load or unload, and robots behind it queue. A robot that has broken
+down on the lane is passed on the inside (see KEEP_OUT). The charging dock is
 a one-way spur off the south-west corner: in at the top, three pads in a row, out at the
 bottom-right, back onto the lane at DOCK-OUT.
 """
@@ -120,3 +121,47 @@ def lane_start(fraction):
     (ax, ay), (bx, by) = LANE[k][1], LANE[(k + 1) % n][1]
     t = s / seg[k]
     return ax + t * (bx - ax), ay + t * (by - ay), math.atan2(by - ay, bx - ax), LANE[k][0]
+
+
+# ---- passing a broken-down robot ----------------------------------------------------------
+# Solid things a robot must not drive into when it leaves the lane to pass a stopped robot:
+# (x_min, x_max, y_min, y_max). The lane's inside edge is open floor except for these.
+KEEP_OUT = [
+    (-5.10, -4.40, -0.60, 0.60),    # CNC-1 machine
+    (4.40, 5.10, -0.60, 0.60),      # CNC-2 machine
+    (-4.00, 4.00, -0.41, 0.41),     # conveyor
+    (-6.95, -6.75, -4.60, -2.60),   # charging dock frame
+]
+HALL = (-7.0, 7.0, -5.0, 5.0)       # inside faces of the walls
+CLEARANCE_M = 0.3                   # robot half-width plus a margin
+
+
+def floor_clear(x, y, margin=CLEARANCE_M):
+    """True if a robot centred at (x, y) touches no machine, conveyor or wall."""
+    x0, x1, y0, y1 = HALL
+    if not (x0 + margin < x < x1 - margin and y0 + margin < y < y1 - margin):
+        return False
+    return not any(a - margin < x < b + margin and c - margin < y < d + margin
+                   for a, b, c, d in KEEP_OUT)
+
+
+def path_clear(points, step_m=0.05):
+    """True if driving straight from point to point never touches anything solid."""
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        n = max(1, int(math.dist((ax, ay), (bx, by)) / step_m))
+        if not all(floor_clear(ax + (bx - ax) * k / n, ay + (by - ay) * k / n)
+                   for k in range(n + 1)):
+            return False
+    return True
+
+
+def near_lane(x, y, within_m=0.4):
+    """True if (x, y) is on the lane (not in the dock or out on the floor)."""
+    n = len(LANE)
+    for k in range(n):
+        (ax, ay), (bx, by) = LANE[k][1], LANE[(k + 1) % n][1]
+        length2 = (bx - ax) ** 2 + (by - ay) ** 2
+        t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length2))
+        if math.dist((x, y), (ax + t * (bx - ax), ay + t * (by - ay))) < within_m:
+            return True
+    return False

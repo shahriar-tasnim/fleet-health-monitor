@@ -242,16 +242,16 @@
     <geom name="conv_part1" type="box" pos="-0.400 0.000 0.900" size="0.180 0.150 0.120" material="carton" contype="0" conaffinity="0"/>
     <geom name="conv_part2" type="box" pos="1.700 0.000 0.900" size="0.180 0.150 0.120" material="carton" contype="0" conaffinity="0"/>
     <geom name="conv_part3" type="box" pos="3.000 0.000 0.900" size="0.180 0.150 0.120" material="carton" contype="0" conaffinity="0"/>
-    <geom name="cnc0_body" type="box" pos="-5.000 0.000 0.900" size="0.600 0.600 0.900" material="machine"/>
+    <geom name="cnc0_body" type="box" pos="-4.750 0.000 0.900" size="0.350 0.600 0.900" material="machine"/>
     <geom name="cnc0_window" type="box" pos="-4.390 0.000 1.100" size="0.010 0.350 0.300" material="window_glass" contype="0" conaffinity="0"/>
-    <geom name="cnc0_panel" type="box" pos="-5.000 -0.620 1.200" size="0.200 0.020 0.250" material="panel" contype="0" conaffinity="0"/>
+    <geom name="cnc0_panel" type="box" pos="-4.750 -0.620 1.200" size="0.200 0.020 0.250" material="panel" contype="0" conaffinity="0"/>
     <geom name="cnc0_tower_pole" type="cylinder" pos="-4.550 0.450 1.950" size="0.015 0.150" material="steel" contype="0" conaffinity="0"/>
     <geom name="cnc0_lamp0" type="cylinder" pos="-4.550 0.450 2.120" size="0.030 0.030" material="lamp_green" contype="0" conaffinity="0"/>
     <geom name="cnc0_lamp1" type="cylinder" pos="-4.550 0.450 2.190" size="0.030 0.030" material="lamp_amber" contype="0" conaffinity="0"/>
     <geom name="cnc0_lamp2" type="cylinder" pos="-4.550 0.450 2.260" size="0.030 0.030" material="lamp_red" contype="0" conaffinity="0"/>
-    <geom name="cnc1_body" type="box" pos="5.000 0.000 0.900" size="0.600 0.600 0.900" material="machine"/>
+    <geom name="cnc1_body" type="box" pos="4.750 0.000 0.900" size="0.350 0.600 0.900" material="machine"/>
     <geom name="cnc1_window" type="box" pos="4.390 0.000 1.100" size="0.010 0.350 0.300" material="window_glass" contype="0" conaffinity="0"/>
-    <geom name="cnc1_panel" type="box" pos="5.000 -0.620 1.200" size="0.200 0.020 0.250" material="panel" contype="0" conaffinity="0"/>
+    <geom name="cnc1_panel" type="box" pos="4.750 -0.620 1.200" size="0.200 0.020 0.250" material="panel" contype="0" conaffinity="0"/>
     <geom name="cnc1_tower_pole" type="cylinder" pos="5.450 0.450 1.950" size="0.015 0.150" material="steel" contype="0" conaffinity="0"/>
     <geom name="cnc1_lamp0" type="cylinder" pos="5.450 0.450 2.120" size="0.030 0.030" material="lamp_green" contype="0" conaffinity="0"/>
     <geom name="cnc1_lamp1" type="cylinder" pos="5.450 0.450 2.190" size="0.030 0.030" material="lamp_amber" contype="0" conaffinity="0"/>

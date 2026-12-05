@@ -27,6 +27,7 @@ setup(
             "fleet_viewer = fleet_sim.fleet_viewer:main",
             "dispatcher = fleet_sim.dispatcher_node:main",
             "inject_fault = fleet_sim.inject_fault:main",
+            "control_panel = fleet_sim.control_panel:main",
         ],
     },
 )

@@ -7,7 +7,8 @@ waited long get a bonus, so none is left behind). A robot whose
 battery is low gets sent to a free charging pad instead.
 
 The dispatcher also listens to the health monitor: a FAULTED or OFFLINE robot gets no new
-work, and an order it has not picked up yet goes back in the queue for another robot.
+work, and its order goes back to the front of the queue for the next free robot. If it
+was already carrying the part, the order is re-picked: the new robot fetches a fresh one.
 """
 import random
 from collections import deque
@@ -26,6 +27,7 @@ FLOWS = [  # (cargo, pickups, drop-offs, weight)
 ]
 RESEND_S = 2.0          # re-send a job if the robot has not taken it by then
 UNAVAILABLE = ("FAULTED", "OFFLINE")   # health states that get no work
+DELIVERING = ("to_pickup", "loading", "to_dropoff", "unloading")
 AGE_BONUS_M_PER_S = 0.5 # an order waiting a minute counts as 30 m closer: none waits forever
 
 
@@ -52,6 +54,7 @@ class RobotView:
     task: Task = None
     picked_up: bool = False
     lost: bool = False
+    cancel_sent: float = 0.0
     log: list = field(default_factory=list)
 
 
@@ -118,12 +121,12 @@ class Dispatcher:
                 r.lost = True                      # keep its record: it may come back
                 logs.append(self._lose(rid, r, send))
             elif self.health.get(rid) in UNAVAILABLE and r.task is not None \
-                    and r.task.kind == "deliver" and not r.picked_up:
-                t = r.task                         # take the order back, give it to someone else
-                self.orders.appendleft(t)
-                send.append((rid, Task(t.task_id, "cancel", "", "", "")))
-                r.task = None
-                logs.append(f"{rid} is {self.health[rid]}: {t.task_id} goes back in the queue")
+                    and r.task.kind == "deliver":
+                logs.append(f"{rid} is {self.health[rid]}: " + self._take_back(rid, r, send, now))
+            elif r.task is None and r.task_id.startswith("O") and r.state in DELIVERING \
+                    and not r.lost and now - r.cancel_sent > RESEND_S:
+                r.cancel_sent = now                # still on an order we took back: tell it again
+                send.append((rid, Task(r.task_id, "cancel", "", "", "")))
         while len(self.orders) < 2 * sum(not r.lost for r in self.robots.values()) + 3:
             self.orders.append(self._new_order(now))
         for rid in sorted(self.robots, key=_robot_order):
@@ -184,14 +187,21 @@ class Dispatcher:
         t = r.task
         if t is None:
             return f"{rid} lost contact"
-        if t.kind == "deliver" and not r.picked_up:
-            self.orders.appendleft(t)
-            send.append((rid, Task(t.task_id, "cancel", "", "", "")))   # in case it hears us
-            r.task = None
-            return f"{rid} lost contact: {t.task_id} goes back in the queue"
         if t.kind == "deliver":
-            return f"{rid} lost contact while carrying {t.cargo} ({t.task_id} on hold)"
+            return f"{rid} lost contact: " + self._take_back(rid, r, send, r.seen)
         return f"{rid} lost contact at the charger"
+
+    def _take_back(self, rid, r, send, now):
+        """Give a broken-down robot's order to the next free robot. Returns a log line."""
+        t = r.task
+        carried = r.picked_up
+        self.orders.appendleft(t)              # front of the queue, and it is already old
+        send.append((rid, Task(t.task_id, "cancel", "", "", "")))   # in case it hears us
+        r.task, r.picked_up, r.cancel_sent = None, False, now
+        if carried:
+            return (f"it was carrying {t.cargo}; {t.task_id} is re-picked at {t.pickup} "
+                    f"by the next free robot")
+        return f"{t.task_id} goes back in the queue"
 
 
 def _robot_order(rid):

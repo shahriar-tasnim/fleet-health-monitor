@@ -1,7 +1,7 @@
 """Drive a differential-drive robot along waypoints without hitting others. No ROS, no MuJoCo."""
 import math
 
-ROBOT_RADIUS_M = 0.23
+ROBOT_RADIUS_M = 0.23    # half the robot length: 44 cm square body plus bumpers
 MIN_SPEED = 1.5           # below this wheel speed just wait: a crawl looks like a stall
 
 

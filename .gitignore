@@ -2,7 +2,14 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
+.coverage
 logs/*.log
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+# Files the MuJoCo viewer writes when you press its save keys
+MJDATA.TXT
+MJMODEL.TXT
+mjmodel.mjb
+mjmodel.xml
+ros2_ws/screenshot.png
