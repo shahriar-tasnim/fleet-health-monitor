@@ -1,9 +1,9 @@
 import json
 
 import pytest
-from fleet_core import FaultType, FleetMonitor, Heartbeat
-
 from fleet_monitor import telemetry
+
+from fleet_core import FaultType, FleetMonitor, Heartbeat
 
 
 def fleet():
@@ -44,5 +44,5 @@ def test_prometheus_metrics():
     assert 'robot_state{robot="r2"} 3.0' in text
     assert 'robot_battery_pct{robot="r1"} 80.0' in text
     raised = sum(e.fault is not None and e.detail == "raised" for e in events)
-    assert f'fault_events_total{{fault="ESTOP"}} 1.0' in text and raised >= 2
+    assert 'fault_events_total{fault="ESTOP"} 1.0' in text and raised >= 2
     assert FaultType.LOW_BATTERY.value in text

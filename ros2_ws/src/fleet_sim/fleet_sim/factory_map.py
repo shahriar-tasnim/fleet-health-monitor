@@ -6,6 +6,7 @@ down on the lane is passed on the inside (see KEEP_OUT). The charging dock is
 a one-way spur off the south-west corner: in at the top, three pads in a row, out at the
 bottom-right, back onto the lane at DOCK-OUT.
 """
+import itertools
 import math
 
 # The lane, in driving order (it loops back from the last node to the first).
@@ -147,7 +148,7 @@ def floor_clear(x, y, margin=CLEARANCE_M):
 
 def path_clear(points, step_m=0.05):
     """True if driving straight from point to point never touches anything solid."""
-    for (ax, ay), (bx, by) in zip(points, points[1:]):
+    for (ax, ay), (bx, by) in itertools.pairwise(points):
         n = max(1, int(math.dist((ax, ay), (bx, by)) / step_m))
         if not all(floor_clear(ax + (bx - ax) * k / n, ay + (by - ay) * k / n)
                    for k in range(n + 1)):

@@ -1,6 +1,5 @@
 """Per-robot health record. No ROS imports, ever."""
 from dataclasses import dataclass, field
-from typing import Optional, Set, Tuple
 
 from .models import CRITICAL_FAULTS, FaultType, HealthState, Heartbeat
 
@@ -8,13 +7,13 @@ from .models import CRITICAL_FAULTS, FaultType, HealthState, Heartbeat
 @dataclass
 class RobotHealth:
     robot_id: str
-    last_heartbeat: Optional[Heartbeat] = None
-    last_rx_time: Optional[float] = None      # when the monitor received it
-    sensor_since: Optional[float] = None      # when sensor_value last changed
-    encoder_since: Optional[float] = None     # when the wheels last moved, or motion started
+    last_heartbeat: Heartbeat | None = None
+    last_rx_time: float | None = None      # when the monitor received it
+    sensor_since: float | None = None      # when sensor_value last changed
+    encoder_since: float | None = None     # when the wheels last moved, or motion started
     state: HealthState = HealthState.UNKNOWN
-    active_faults: Set[FaultType] = field(default_factory=set)
-    latched_faults: Set[FaultType] = field(default_factory=set)
+    active_faults: set[FaultType] = field(default_factory=set)
+    latched_faults: set[FaultType] = field(default_factory=set)
 
     def record(self, hb: Heartbeat, now: float) -> None:
         """Store a heartbeat and the time we received it."""
@@ -35,7 +34,7 @@ class RobotHealth:
         else:
             self.active_faults.discard(fault)
 
-    def clear_fault(self, fault: FaultType) -> Tuple[bool, str]:
+    def clear_fault(self, fault: FaultType) -> tuple[bool, str]:
         """Operator action: unlatch a critical fault. Returns (success, message)."""
         if fault not in self.latched_faults:
             return False, f"{fault.value} is not latched on {self.robot_id}"

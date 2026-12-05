@@ -8,6 +8,7 @@ A robot that has broken down on the lane (FAULTED or OFFLINE) is not waited for:
 behind it pulls out to the inside of the lane, drives past, and rejoins the lane beyond it,
 as long as nothing solid is in the way there (factory_map.path_clear).
 """
+import itertools
 import math
 
 from fleet_sim import factory_map as fm
@@ -182,7 +183,7 @@ class TaskRunner:
             last = self.queue[-1] if self.queue else self.last_node
             if last in fm.LANE_INDEX:
                 points.append(fm.LANE[(fm.LANE_INDEX[last] + 1) % len(fm.LANE)][1])
-        return any(_segment_distance(b, p, q) < half_width for p, q in zip(points, points[1:]))
+        return any(_segment_distance(b, p, q) < half_width for p, q in itertools.pairwise(points))
 
     def _arrived(self, now):
         if self.state == "to_pickup":

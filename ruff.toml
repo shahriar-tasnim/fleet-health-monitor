@@ -1,0 +1,4 @@
+# Lint settings for the whole repo: `ruff check .` from the repo root.
+line-length = 100
+target-version = "py312"
+extend-exclude = ["ros2_ws/build", "ros2_ws/install", "ros2_ws/log", ".venv"]

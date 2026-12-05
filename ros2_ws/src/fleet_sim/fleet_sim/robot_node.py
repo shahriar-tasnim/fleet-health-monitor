@@ -13,11 +13,11 @@ import os
 import random
 
 import rclpy
-from rclpy.executors import ExternalShutdownException
 from ament_index_python.packages import get_package_share_directory
 from fleet_interfaces.msg import FleetSummary, Heartbeat, Task, TaskStatus
 from fleet_interfaces.srv import InjectFault
 from geometry_msgs.msg import PoseStamped
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 

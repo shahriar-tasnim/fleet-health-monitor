@@ -12,10 +12,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install fleet_core
-        run: pip install -e "fleet_core[test]"
-      - name: Run tests
-        run: pytest fleet_core -q
+      - name: Install fleet_core, coverage and the linter
+        run: pip install -e "fleet_core[test]" pytest-cov==7.1.0 ruff==0.17.6
+      - name: Lint
+        run: ruff check .
+      - name: Run tests with coverage
+        working-directory: fleet_core
+        run: python -m pytest -q --cov=fleet_core --cov-report=term-missing
 
   docker:
     runs-on: ubuntu-24.04

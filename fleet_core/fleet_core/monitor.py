@@ -3,7 +3,6 @@
 No ROS imports, ever. The ROS node in Week 2 is a thin wrapper around this class.
 """
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 from . import detectors
 from .models import FaultType, HealthState, Heartbeat
@@ -17,7 +16,7 @@ class HealthEvent:
     robot_id: str
     old_state: HealthState
     new_state: HealthState
-    fault: Optional[FaultType]
+    fault: FaultType | None
     detail: str
 
 
@@ -29,8 +28,8 @@ class FleetMonitor:
         self.stall_s = stall_s
         self.low_battery_pct = low_battery_pct
         self.battery_clear_pct = battery_clear_pct
-        self.robots: Dict[str, RobotHealth] = {}
-        self.events: List[HealthEvent] = []
+        self.robots: dict[str, RobotHealth] = {}
+        self.events: list[HealthEvent] = []
 
     def register(self, robot_id: str) -> RobotHealth:
         """Add a robot (UNKNOWN until its first heartbeat). Safe to call twice."""
@@ -42,9 +41,9 @@ class FleetMonitor:
         """Store a heartbeat. `now` is when the monitor received it."""
         self.register(hb.robot_id).record(hb, now)
 
-    def evaluate(self, now: float) -> List[HealthEvent]:
+    def evaluate(self, now: float) -> list[HealthEvent]:
         """Run every detector on every robot. Returns only the new events."""
-        new_events: List[HealthEvent] = []
+        new_events: list[HealthEvent] = []
         for h in self.robots.values():
             before = h.active_faults | h.latched_faults
             old_state = h.state
@@ -71,7 +70,7 @@ class FleetMonitor:
         self.events.extend(new_events)
         return new_events
 
-    def clear_fault(self, robot_id: str, fault: FaultType, now: float) -> Tuple[bool, str]:
+    def clear_fault(self, robot_id: str, fault: FaultType, now: float) -> tuple[bool, str]:
         """Operator action. Returns (success, message) and logs an event on success."""
         h = self.robots.get(robot_id)
         if h is None:
@@ -84,7 +83,7 @@ class FleetMonitor:
                                            "cleared by operator"))
         return ok, msg
 
-    def summary(self) -> Dict[str, int]:
+    def summary(self) -> dict[str, int]:
         """How many robots are in each state, plus the total."""
         counts = {state.value: 0 for state in HealthState}
         for h in self.robots.values():

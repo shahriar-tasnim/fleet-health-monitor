@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fleet_core"
-version = "0.0.1"
+version = "0.1.0"
 description = "ROS-free fleet health logic: heartbeats, fault detection, latching"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 
 [project.optional-dependencies]
 test = ["pytest"]

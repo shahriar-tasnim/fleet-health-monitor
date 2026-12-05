@@ -3,7 +3,6 @@ import math
 import os
 
 import pytest
-
 from fleet_sim import factory_map as fm
 from fleet_sim.amr import AMRSim
 from fleet_sim.route import gap_ahead, nearest, yaw_from_quat

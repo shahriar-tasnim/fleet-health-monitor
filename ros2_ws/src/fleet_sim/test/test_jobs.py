@@ -37,7 +37,7 @@ def test_merge_waits_only_for_lane_traffic_coming_in():
 def test_dispatcher_gives_the_nearest_pickup_and_counts_deliveries():
     d = Dispatcher(seed=3)
     d.on_status("r1", "idle", "", False, "NE", 90.0, 0.0)
-    (rid, task), = d.tick(0.0)[0]
+    (_rid, task), = d.tick(0.0)[0]
     others = [o.pickup for o in d.orders]
     assert all(fm.lane_distance("NE", task.pickup) <= fm.lane_distance("NE", p) for p in others)
     d.on_status("r1", "to_dropoff", task.task_id, True, task.pickup, 89.0, 10.0)

@@ -11,12 +11,11 @@ import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
+from fleet_sim.route import loop_from
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-
-from fleet_sim.route import loop_from
 
 # The AMR loop painted on the factory floor, counter-clockwise seen from above.
 FACTORY_LOOP = [(-6.2, -2.2), (0.0, -2.2), (6.2, -2.2), (6.2, 0.0),

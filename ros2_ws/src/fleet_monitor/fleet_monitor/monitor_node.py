@@ -7,13 +7,13 @@ Telemetry: Prometheus metrics on http://localhost:8000/metrics and MQTT on fleet
 telemetry.py). Turn them off with -p metrics_port:=0 or -p mqtt_host:="".
 """
 import rclpy
-from rclpy.executors import ExternalShutdownException
-from fleet_core import FaultType, FleetMonitor
 from fleet_interfaces.msg import FleetSummary, HealthEvent, Heartbeat
 from fleet_interfaces.srv import ClearFault
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
+from fleet_core import FaultType, FleetMonitor
 from fleet_monitor import telemetry
 from fleet_monitor.convert import event_to_msg, heartbeat_from_msg, summary_to_msg
 

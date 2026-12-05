@@ -1,4 +1,4 @@
-from fleet_core import Heartbeat, HealthState, FaultType, CRITICAL_FAULTS
+from fleet_core import CRITICAL_FAULTS, FaultType, HealthState, Heartbeat
 
 
 def test_heartbeat_holds_values():

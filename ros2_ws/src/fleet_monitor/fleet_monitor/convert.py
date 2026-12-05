@@ -1,6 +1,7 @@
 """Translate between ROS messages and fleet_core types. Nothing else lives here."""
-import fleet_core
 from fleet_interfaces.msg import FleetSummary, HealthEvent, Heartbeat, RobotState
+
+import fleet_core
 
 
 def time_to_sec(t) -> float:
@@ -10,7 +11,7 @@ def time_to_sec(t) -> float:
 def sec_to_time(seconds: float, time_msg_type):
     t = time_msg_type()
     t.sec = int(seconds)
-    t.nanosec = int(round((seconds - int(seconds)) * 1e9)) % 1_000_000_000
+    t.nanosec = round((seconds - int(seconds)) * 1e9) % 1_000_000_000
     return t
 
 

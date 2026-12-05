@@ -1,10 +1,11 @@
-from fleet_core import FaultType, HealthState, Heartbeat, RobotHealth
 from fleet_core.detectors import heartbeat_timed_out
+
+from fleet_core import FaultType, HealthState, Heartbeat, RobotHealth
 
 
 def hb(stamp, **kw):
-    values = dict(battery_pct=80.0, sensor_value=1.0,
-                  motion_commanded=False, encoder_ticks=0)
+    values = {"battery_pct": 80.0, "sensor_value": 1.0,
+                  "motion_commanded": False, "encoder_ticks": 0}
     values.update(kw)
     return Heartbeat("r1", stamp=stamp, **values)
 

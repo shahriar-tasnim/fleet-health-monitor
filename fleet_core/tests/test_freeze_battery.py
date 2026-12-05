@@ -1,5 +1,6 @@
-from fleet_core import FaultType, HealthState, Heartbeat, RobotHealth
 from fleet_core.detectors import battery_low, sensor_frozen
+
+from fleet_core import FaultType, HealthState, Heartbeat, RobotHealth
 
 
 def hb(stamp, sensor=1.0, battery=80.0):

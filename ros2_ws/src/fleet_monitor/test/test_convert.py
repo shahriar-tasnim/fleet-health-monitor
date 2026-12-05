@@ -1,8 +1,8 @@
 from builtin_interfaces.msg import Time
-from fleet_core import FaultType, FleetMonitor, HealthState
 from fleet_interfaces.msg import Heartbeat
-
 from fleet_monitor.convert import heartbeat_from_msg, sec_to_time, summary_to_msg, time_to_sec
+
+from fleet_core import FaultType, FleetMonitor, HealthState
 
 
 def test_time_round_trip():

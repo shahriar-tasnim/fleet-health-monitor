@@ -1,5 +1,6 @@
-from fleet_core import FaultType, HealthState, Heartbeat, RobotHealth
 from fleet_core.detectors import estop_pressed, motor_stalled
+
+from fleet_core import FaultType, HealthState, Heartbeat, RobotHealth
 
 
 def hb(stamp, ticks=0, moving=True, estop=False):
