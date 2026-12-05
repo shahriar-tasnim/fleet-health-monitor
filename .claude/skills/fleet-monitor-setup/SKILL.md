@@ -84,4 +84,7 @@ fleet_core from fleet_core/fleet_core/__init__.py.
   (ros:jazzy-ros-base + MuJoCo) takes ~1.8 GB; a test build filled the disk once.
   Check `df -h /` first and keep 4 GB free; `pip cache purge` (~700 MB) and
   `docker image rm <old test images>` are the safe things to reclaim.
+- **gh needs the `workflow` scope to push CI files.** A default `gh auth login` push of
+  `.github/workflows/ci.yml` is rejected ("without `workflow` scope"). Fix:
+  `gh auth refresh -h github.com -s workflow`, then `git push -u origin main`.
 - `pip check` also lists `pynacl requires cffi` from ~/.local; unrelated, ignore.
