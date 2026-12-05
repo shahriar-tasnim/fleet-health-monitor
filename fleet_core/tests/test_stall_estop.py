@@ -52,7 +52,8 @@ def test_stall_relatches_if_still_stalled():
     update(h, now=2.0)
     ok, _ = h.clear_fault(FaultType.MOTOR_STALL)
     assert ok
-    assert update(h, now=2.1) == HealthState.FAULTED       # wheels still stuck
+    h.record(hb(4.0, ticks=100), now=4.0)                  # wheels still stuck 2 s later
+    assert update(h, now=4.0) == HealthState.FAULTED
 
 
 def test_estop_clear_refused_while_pressed():
@@ -72,3 +73,17 @@ def test_clearing_a_fault_that_is_not_latched_fails():
     h = RobotHealth("r1")
     ok, msg = h.clear_fault(FaultType.MOTOR_STALL)
     assert not ok and "not latched" in msg
+
+
+def test_cleared_stall_needs_new_evidence_to_come_back():
+    """Clearing right after the wheels are fixed must not re-raise from old heartbeats."""
+    h = RobotHealth("r1")
+    h.record(hb(0.0, ticks=100), now=0.0)
+    h.record(hb(2.0, ticks=100), now=2.0)
+    assert update(h, now=2.0) == HealthState.FAULTED
+    assert h.clear_fault(FaultType.MOTOR_STALL)[0]
+    assert update(h, now=2.1) == HealthState.HEALTHY      # no new heartbeat yet: stays clear
+    h.record(hb(2.5, ticks=180), now=2.5)                  # wheels turning again
+    assert update(h, now=2.5) == HealthState.HEALTHY
+    h.record(hb(4.6, ticks=180), now=4.6)                  # jammed again for 2 s: back
+    assert update(h, now=4.6) == HealthState.FAULTED

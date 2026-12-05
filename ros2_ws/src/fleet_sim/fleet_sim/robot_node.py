@@ -5,6 +5,8 @@ progress (/fleet/task_status). Health logic never looks at jobs.
 
     ros2 run fleet_sim robot_node --ros-args -p robot_id:=r1
     ros2 run fleet_sim robot_node --ros-args -p robot_id:=r1 -p viewer:=true
+
+Faults for testing the monitor:  ros2 run fleet_sim inject_fault r1 MOTOR_STALL [off]
 """
 import math
 import os
@@ -14,11 +16,13 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from ament_index_python.packages import get_package_share_directory
 from fleet_interfaces.msg import Heartbeat, Task, TaskStatus
+from fleet_interfaces.srv import InjectFault
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
 from fleet_sim.amr import AMRSim
+from fleet_sim.faults import LOW_BATTERY_PCT, FaultInjector
 from fleet_sim.route import RouteFollower, gap_ahead, nearest, yaw_from_quat
 from fleet_sim.tasks import CHARGE_RATE_PCT_S, TaskRunner
 
@@ -65,6 +69,9 @@ class RobotNode(Node):
                               self.declare_parameter("start_yaw", 0.0).value)
         self.battery_pct = 100.0
         self.turn_until = 0.0
+        self.faults = FaultInjector()
+        self.motion_commanded = False
+        self.last_sensor = 0.0
         self.viewer = None
         if use_viewer:
             import mujoco.viewer
@@ -84,6 +91,7 @@ class RobotNode(Node):
             self.create_timer(0.5, self.publish_status)
             self.last_status = None
         self.create_timer(POSE_PERIOD_S, self.publish_pose)
+        self.create_service(InjectFault, f"/{self.robot_id}/inject_fault", self.on_inject_fault)
         self.get_logger().info(f"{self.robot_id} up, model {model}")
 
     def on_peer_pose(self, msg: PoseStamped):
@@ -99,14 +107,31 @@ class RobotNode(Node):
         self.peer_xy[rid] = (p.x, p.y)
         self.sim.set_peer(self.peer_slot[rid], p.x, p.y, yaw_from_quat(q.w, q.x, q.y, q.z))
 
+    def on_inject_fault(self, request, response):
+        response.success, response.message = self.faults.set(
+            request.fault, request.enable, self.last_sensor)
+        if response.success and request.enable and request.fault.strip().upper() == "LOW_BATTERY":
+            self.battery_pct = min(self.battery_pct, LOW_BATTERY_PCT)
+        self.get_logger().warning(f"fault injection: {response.message}")
+        return response
+
     def on_task(self, msg: Task):
-        if msg.robot_id == self.robot_id and self.runner.assign(
+        if msg.robot_id != self.robot_id:
+            return
+        if msg.kind == "cancel":
+            if self.runner.cancel(msg.task_id):
+                self.get_logger().info(f"job {msg.task_id} cancelled by the dispatcher")
+                self.publish_status()
+            return
+        if self.runner.assign(
                 msg.task_id, msg.kind, msg.cargo, msg.pickup, msg.dropoff):
             self.get_logger().info(f"job {msg.task_id}: {msg.kind} {msg.cargo} "
                                    f"{msg.pickup} -> {msg.dropoff}")
             self.publish_status()
 
     def publish_status(self):
+        if self.faults.silent:
+            return
         r = self.runner
         msg = TaskStatus()
         msg.robot_id, msg.task_id, msg.state = self.robot_id, r.task_id, r.state
@@ -137,7 +162,8 @@ class RobotNode(Node):
         return CRUISE_RAD_S, CRUISE_RAD_S
 
     def physics_tick(self):
-        left, right = self.drive_pattern()
+        # Faults sit between what the robot wants and what reaches the motors.
+        left, right, self.motion_commanded = self.faults.wheels(*self.drive_pattern())
         self.sim.drive(left, right)
         self.sim.step(PHYSICS_BATCH_S)
         # Battery: a small idle draw plus a share proportional to wheel effort (%/s).
@@ -153,6 +179,8 @@ class RobotNode(Node):
             self.viewer.sync()
 
     def publish_pose(self):
+        if self.faults.silent:
+            return
         (x, y, z), (qw, qx, qy, qz) = self.sim.pose()
         msg = PoseStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -163,16 +191,19 @@ class RobotNode(Node):
         self.pose_pub.publish(msg)
 
     def publish_heartbeat(self):
+        if self.faults.silent:
+            return
         rng = self.sim.range_m()
         msg = Heartbeat()
         msg.robot_id = self.robot_id
         msg.stamp = self.get_clock().now().to_msg()
         msg.battery_pct = float(self.battery_pct)
         # Real sensors are noisy; a value that stops changing means the sensor is stuck.
-        msg.sensor_value = rng + random.gauss(0.0, 0.002) if rng > 0 else rng
-        msg.motion_commanded = any(abs(c) > 1e-6 for c in self.sim.data.ctrl)
+        self.last_sensor = rng + random.gauss(0.0, 0.002) if rng > 0 else rng
+        msg.sensor_value = float(self.faults.sensor(self.last_sensor))
+        msg.motion_commanded = self.motion_commanded
         msg.encoder_ticks = self.sim.encoder_ticks()
-        msg.estop = False
+        msg.estop = self.faults.estop
         self.pub.publish(msg)
 
 

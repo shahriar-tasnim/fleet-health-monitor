@@ -3,10 +3,11 @@
     ros2 run fleet_sim dispatcher
 
 Listens to /fleet/task_status, sends jobs on /fleet/task, and prints what the fleet is
-doing. It never touches health: the monitor watches the robots on its own.
+doing. It reads health from /fleet/summary so faulted robots get no work; it never
+changes health itself.
 """
 import rclpy
-from fleet_interfaces.msg import Task, TaskStatus
+from fleet_interfaces.msg import FleetSummary, Task, TaskStatus
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
@@ -23,6 +24,7 @@ class DispatcherNode(Node):
             charge_below=self.declare_parameter("charge_below_pct", 50.0).value)
         self.pub = self.create_publisher(Task, "/fleet/task", 20)
         self.create_subscription(TaskStatus, "/fleet/task_status", self.on_status, 50)
+        self.create_subscription(FleetSummary, "/fleet/summary", self.on_summary, 10)
         self.create_timer(0.5, self.tick)
         self.create_timer(SUMMARY_PERIOD_S, self.summary)
         self.started = self.now()
@@ -35,6 +37,11 @@ class DispatcherNode(Node):
         for line in self.dispatcher.on_status(msg.robot_id, msg.state, msg.task_id, msg.carrying,
                                               msg.plan_node, msg.battery_pct, self.now()):
             self.get_logger().info(line)
+
+    def on_summary(self, msg: FleetSummary):
+        for robot in msg.robots:
+            for line in self.dispatcher.on_health(robot.robot_id, robot.state):
+                self.get_logger().info(line)
 
     def tick(self):
         send, logs = self.dispatcher.tick(self.now())

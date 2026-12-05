@@ -59,6 +59,14 @@ class TaskRunner:
         self.state = "to_charger" if kind == "charge" else "to_pickup"
         return True
 
+    def cancel(self, task_id):
+        """Drop a delivery we have not picked up yet (the dispatcher gave it to someone else)."""
+        if task_id != self.task_id or self.state not in ("to_pickup", "loading"):
+            return False
+        self.state = "idle"
+        self.queue = self.queue[:1]               # finish the stretch we are on, then roam
+        return True
+
     # ---- driving --------------------------------------------------------------------------
     def command(self, x, y, yaw, range_m, now, battery_pct, others=()):
         """Wheel speeds (left, right). others: [(x, y), ...] of the other robots."""

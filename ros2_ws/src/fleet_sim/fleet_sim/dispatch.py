@@ -5,6 +5,9 @@ from a CNC cell to a packing bench, packed orders from a bench to shipping. An i
 gets the waiting order whose pickup is the shortest drive ahead of it (orders that have
 waited long get a bonus, so none is left behind). A robot whose
 battery is low gets sent to a free charging pad instead.
+
+The dispatcher also listens to the health monitor: a FAULTED or OFFLINE robot gets no new
+work, and an order it has not picked up yet goes back in the queue for another robot.
 """
 import random
 from collections import deque
@@ -22,6 +25,7 @@ FLOWS = [  # (cargo, pickups, drop-offs, weight)
     ("spare parts", RACKS, PACKS, 1),
 ]
 RESEND_S = 2.0          # re-send a job if the robot has not taken it by then
+UNAVAILABLE = ("FAULTED", "OFFLINE")   # health states that get no work
 AGE_BONUS_M_PER_S = 0.5 # an order waiting a minute counts as 30 m closer: none waits forever
 
 
@@ -47,6 +51,7 @@ class RobotView:
     seen: float = 0.0
     task: Task = None
     picked_up: bool = False
+    lost: bool = False
     log: list = field(default_factory=list)
 
 
@@ -60,6 +65,7 @@ class Dispatcher:
         self.count = 0
         self.delivered = 0
         self.charges = 0
+        self.health = {}            # robot_id -> state from the health monitor
 
     # ---- inputs ---------------------------------------------------------------------------
     def on_status(self, rid, state, task_id, carrying, plan_node, battery, now):
@@ -69,6 +75,9 @@ class Dispatcher:
         if r is None:
             r = self.robots[rid] = RobotView()
             logs.append(f"{rid} joined the fleet")
+        if r.lost:
+            r.lost = False
+            logs.append(f"{rid} reconnected" + (f", still on {r.task.task_id}" if r.task else ""))
         r.state, r.task_id, r.carrying = state, task_id, carrying
         r.plan_node, r.battery, r.seen = plan_node, battery, now
         t = r.task
@@ -91,20 +100,37 @@ class Dispatcher:
                 r.task, r.picked_up = None, False
         return logs
 
+    def on_health(self, rid, state):
+        """The health monitor's view of a robot (from /fleet/summary). Returns log lines."""
+        before = self.health.get(rid)
+        self.health[rid] = state
+        if before in UNAVAILABLE and state not in UNAVAILABLE and rid in self.robots:
+            return [f"{rid} is {state} again: back in service"]
+        return []
+
     # ---- every half second ----------------------------------------------------------------
     def tick(self, now):
         """Returns (tasks to send, log lines)."""
         send, logs = [], []
         for rid in sorted(self.robots):
             r = self.robots[rid]
-            if now - r.seen > self.lost_after_s:
-                logs.append(self._lose(rid, r))
-                del self.robots[rid]
-        while len(self.orders) < 2 * len(self.robots) + 3:
+            if now - r.seen > self.lost_after_s and not r.lost:
+                r.lost = True                      # keep its record: it may come back
+                logs.append(self._lose(rid, r, send))
+            elif self.health.get(rid) in UNAVAILABLE and r.task is not None \
+                    and r.task.kind == "deliver" and not r.picked_up:
+                t = r.task                         # take the order back, give it to someone else
+                self.orders.appendleft(t)
+                send.append((rid, Task(t.task_id, "cancel", "", "", "")))
+                r.task = None
+                logs.append(f"{rid} is {self.health[rid]}: {t.task_id} goes back in the queue")
+        while len(self.orders) < 2 * sum(not r.lost for r in self.robots.values()) + 3:
             self.orders.append(self._new_order(now))
         for rid in sorted(self.robots, key=_robot_order):
             r = self.robots[rid]
-            if r.task is None and r.state == "idle":
+            if r.lost:
+                continue
+            if r.task is None and r.state == "idle" and self.health.get(rid) not in UNAVAILABLE:
                 task = self._choose(rid, r, now)
                 if task is None:
                     continue
@@ -123,7 +149,7 @@ class Dispatcher:
 
     def summary(self, now, since):
         minutes = max((now - since) / 60.0, 1e-9)
-        states = [r.state for r in self.robots.values()]
+        states = [r.state for r in self.robots.values() if not r.lost]
         charging = sum(s in ("to_charger", "charging", "leaving_dock") for s in states)
         working = sum(s in ("to_pickup", "loading", "to_dropoff", "unloading") for s in states)
         return (f"{self.delivered} orders delivered in {minutes:.1f} min "
@@ -154,15 +180,17 @@ class Dispatcher:
         self.orders.remove(best)
         return best
 
-    def _lose(self, rid, r):
+    def _lose(self, rid, r, send):
         t = r.task
         if t is None:
             return f"{rid} lost contact"
         if t.kind == "deliver" and not r.picked_up:
             self.orders.appendleft(t)
+            send.append((rid, Task(t.task_id, "cancel", "", "", "")))   # in case it hears us
+            r.task = None
             return f"{rid} lost contact: {t.task_id} goes back in the queue"
         if t.kind == "deliver":
-            return f"{rid} lost contact while carrying {t.cargo} ({t.task_id} stranded)"
+            return f"{rid} lost contact while carrying {t.cargo} ({t.task_id} on hold)"
         return f"{rid} lost contact at the charger"
 
 

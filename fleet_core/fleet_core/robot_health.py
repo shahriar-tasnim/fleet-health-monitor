@@ -43,6 +43,10 @@ class RobotHealth:
             return False, f"E-stop is still pressed on {self.robot_id}"
         self.latched_faults.discard(fault)
         self.active_faults.discard(fault)
+        if fault == FaultType.MOTOR_STALL:
+            # Old heartbeats already proved the stall; start a fresh window so only new
+            # evidence (2 more seconds without wheel movement) can raise it again.
+            self.encoder_since = self.last_rx_time
         return True, f"{fault.value} cleared on {self.robot_id}"
 
     def compute_state(self) -> HealthState:
