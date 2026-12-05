@@ -87,4 +87,14 @@ fleet_core from fleet_core/fleet_core/__init__.py.
 - **gh needs the `workflow` scope to push CI files.** A default `gh auth login` push of
   `.github/workflows/ci.yml` is rejected ("without `workflow` scope"). Fix:
   `gh auth refresh -h github.com -s workflow`, then `git push -u origin main`.
+- **Build ROS packages with `python -m colcon build`, venv active.** Plain `colcon build`
+  writes `#!/usr/bin/python3` into ament_python scripts, which cannot see the venv's
+  mujoco (`ModuleNotFoundError: No module named 'mujoco'` from `ros2 run`).
+  `python -m colcon` makes the shebang the venv python. A `[build_scripts]` entry in
+  setup.cfg does NOT help with `--symlink-install`.
+- **`colcon test` says "NO TESTS RAN"** for an ament_python package unless its setup.py
+  has `tests_require=["pytest"]`; without it colcon falls back to unittest.
+- **Stopping nodes in scripts:** a background `ros2 launch ... &` ignores SIGINT (use
+  SIGTERM), and `pgrep -f <pattern>` inside `bash -c '...'` also matches that bash
+  itself. List PIDs with `ps` and kill exact PIDs. Use `ROS_DOMAIN_ID` to isolate tests.
 - `pip check` also lists `pynacl requires cffi` from ~/.local; unrelated, ignore.

@@ -1,0 +1,19 @@
+<mujoco model="arena">
+  <!-- A 6 m x 6 m walled floor with one AMR in the middle. -->
+  <include file="fleet_amr.xml"/>
+  <visual>
+    <headlight ambient="0.4 0.4 0.4" diffuse="0.6 0.6 0.6"/>
+  </visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.82 0.84 0.86" rgb2="0.74 0.76 0.78" width="512" height="512"/>
+    <material name="floor" texture="grid" texrepeat="6 6"/>
+    <material name="wall" rgba="0.6 0.62 0.66 1"/>
+  </asset>
+  <worldbody>
+    <geom name="floor" type="plane" size="3 3 0.1" material="floor"/>
+    <geom name="wall_e" type="box" size="0.05 3 0.3" pos="3 0 0.3" material="wall"/>
+    <geom name="wall_w" type="box" size="0.05 3 0.3" pos="-3 0 0.3" material="wall"/>
+    <geom name="wall_n" type="box" size="3 0.05 0.3" pos="0 3 0.3" material="wall"/>
+    <geom name="wall_s" type="box" size="3 0.05 0.3" pos="0 -3 0.3" material="wall"/>
+  </worldbody>
+</mujoco>

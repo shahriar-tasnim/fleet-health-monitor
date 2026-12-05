@@ -1,0 +1,6 @@
+# Test tool turns a simulated fault on or off on one robot (Week 3). Served by each robot.
+string fault                    # HEARTBEAT_TIMEOUT, SENSOR_FREEZE, MOTOR_STALL, LOW_BATTERY or ESTOP
+bool enable
+---
+bool success
+string message

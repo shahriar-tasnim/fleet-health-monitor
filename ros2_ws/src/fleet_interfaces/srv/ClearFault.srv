@@ -1,0 +1,6 @@
+# Operator unlatches a critical fault (MOTOR_STALL or ESTOP). Served by the monitor.
+string robot_id
+string fault
+---
+bool success
+string message

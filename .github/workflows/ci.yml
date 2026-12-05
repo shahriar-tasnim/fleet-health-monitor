@@ -25,3 +25,31 @@ jobs:
         run: docker build -f docker/Dockerfile -t fleet-health-monitor .
       - name: Run tests in the image
         run: docker run --rm fleet-health-monitor
+
+  ros2:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-venv python3-pip libgl1 \
+            ros-jazzy-launch-testing ros-jazzy-launch-testing-ros
+      - name: Create venv (sees ROS) and install Python packages
+        run: |
+          python3 -m venv --system-site-packages .venv
+          touch .venv/COLCON_IGNORE
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/pip install -e "fleet_core[test]"
+      - name: Build and test the ROS 2 workspace
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source .venv/bin/activate
+          cd ros2_ws
+          python -m colcon build --symlink-install
+          python -m colcon test --event-handlers console_direct+
+          colcon test-result --verbose

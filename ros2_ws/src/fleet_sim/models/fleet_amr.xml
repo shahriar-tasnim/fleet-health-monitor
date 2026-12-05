@@ -1,0 +1,57 @@
+<mujoco model="fleet_amr">
+  <compiler angle="radian"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+  <default>
+    <joint damping="0.01"/>
+    <geom contype="1" conaffinity="1" friction="1 0.005 0.0001"/>
+  </default>
+  <asset>
+    <material name="shell" rgba="0.93 0.94 0.95 1" specular="0.6" shininess="0.6"/>
+    <material name="dark" rgba="0.12 0.13 0.15 1" specular="0.3"/>
+    <material name="accent" rgba="0.05 0.45 0.95 1" emission="0.4"/>
+    <material name="tire" rgba="0.08 0.08 0.08 1"/>
+    <material name="hub" rgba="0.55 0.57 0.6 1" specular="0.8"/>
+    <material name="glass" rgba="0.2 0.25 0.3 0.9" specular="1" shininess="1"/>
+  </asset>
+  <worldbody>
+    <body name="base" pos="0 0 0.055">
+      <freejoint name="root"/>
+      <inertial pos="0 0 0.04" mass="8" diaginertia="0.12 0.12 0.2"/>
+      <!-- round chassis: lower skirt, body, top deck -->
+      <geom name="skirt" type="cylinder" size="0.23 0.012" pos="0 0 0.0" material="dark"/>
+      <geom name="body" type="cylinder" size="0.22 0.05" pos="0 0 0.06" material="shell"/>
+      <geom name="bumper" type="cylinder" size="0.226 0.012" pos="0 0 0.03" material="dark"/>
+      <geom name="light_ring" type="cylinder" size="0.222 0.005" pos="0 0 0.112" material="accent" contype="0" conaffinity="0"/>
+      <geom name="deck" type="cylinder" size="0.2 0.008" pos="0 0 0.122" material="dark"/>
+      <!-- lidar puck and front camera -->
+      <geom name="lidar_mount" type="cylinder" size="0.03 0.02" pos="0.08 0 0.15" material="dark"/>
+      <geom name="lidar" type="cylinder" size="0.045 0.025" pos="0.08 0 0.19" material="glass"/>
+      <geom name="lidar_cap" type="cylinder" size="0.047 0.006" pos="0.08 0 0.218" material="dark"/>
+      <geom name="camera" type="box" size="0.012 0.04 0.014" pos="0.214 0 0.075" material="glass"/>
+      <site name="range_site" pos="0.23 0 0.075" zaxis="1 0 0"/>
+      <!-- casters front and back -->
+      <geom name="caster_f" type="sphere" size="0.024" pos="0.15 0 -0.03" material="hub" condim="1"/>
+      <geom name="caster_b" type="sphere" size="0.024" pos="-0.15 0 -0.03" material="hub" condim="1"/>
+      <!-- drive wheels -->
+      <body name="left_wheel" pos="0 0.17 0" quat="0.7071068 -0.7071068 0 0">
+        <joint name="left_wheel_joint" type="hinge" axis="0 0 1"/>
+        <geom type="cylinder" size="0.055 0.018" material="tire" mass="0.4" friction="1.5 0.01 0.001"/>
+        <geom type="cylinder" size="0.03 0.0185" material="hub" contype="0" conaffinity="0" mass="0.01"/>
+      </body>
+      <body name="right_wheel" pos="0 -0.17 0" quat="0.7071068 -0.7071068 0 0">
+        <joint name="right_wheel_joint" type="hinge" axis="0 0 1"/>
+        <geom type="cylinder" size="0.055 0.018" material="tire" mass="0.4" friction="1.5 0.01 0.001"/>
+        <geom type="cylinder" size="0.03 0.0185" material="hub" contype="0" conaffinity="0" mass="0.01"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="left_wheel_vel" joint="left_wheel_joint" kv="1" ctrlrange="-15 15"/>
+    <velocity name="right_wheel_vel" joint="right_wheel_joint" kv="1" ctrlrange="-15 15"/>
+  </actuator>
+  <sensor>
+    <jointpos name="left_encoder" joint="left_wheel_joint"/>
+    <jointpos name="right_encoder" joint="right_wheel_joint"/>
+    <rangefinder name="front_range" site="range_site"/>
+  </sensor>
+</mujoco>
