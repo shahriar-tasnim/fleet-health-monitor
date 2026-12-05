@@ -25,6 +25,7 @@ setup(
             "check_model = fleet_sim.check_model:main",
             "robot_node = fleet_sim.robot_node:main",
             "fleet_viewer = fleet_sim.fleet_viewer:main",
+            "dispatcher = fleet_sim.dispatcher_node:main",
         ],
     },
 )

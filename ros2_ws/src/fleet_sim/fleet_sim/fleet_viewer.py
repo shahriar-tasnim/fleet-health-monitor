@@ -2,9 +2,11 @@
 
 Each robot still simulates in its own world. This node only *draws*: it copies each
 robot's published pose into one scene and colours its light ring by health state.
+A carton on a robot's deck means it is carrying a part; the top-left panel lists jobs.
 
     ros2 run fleet_sim fleet_viewer --ros-args -p robots:="[r1, r2, r3]"
     ros2 run fleet_sim fleet_viewer --ros-args -p snapshot:=/tmp/fleet.png   # no window
+    ros2 run fleet_sim fleet_viewer --ros-args -p world:=fleet_arena.xml     # plain arena
 """
 import os
 
@@ -12,7 +14,7 @@ import mujoco
 import mujoco.viewer
 import rclpy
 from ament_index_python.packages import get_package_share_directory
-from fleet_interfaces.msg import FleetSummary
+from fleet_interfaces.msg import FleetSummary, TaskStatus
 from geometry_msgs.msg import PoseStamped
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -27,12 +29,21 @@ STATE_COLOURS = {
     "OFFLINE": [0.35, 0.35, 0.38, 1],    # grey
 }
 
+CARTON = [0.72, 0.55, 0.33]
+STATE_WORDS = {"idle": "idle", "to_pickup": "to", "loading": "loading at",
+               "to_dropoff": "carrying", "unloading": "unloading at",
+               "to_charger": "to charger", "charging": "charging at", "leaving_dock": "leaving dock"}
 
-def build_fleet_model(models_dir: str, robot_ids):
-    """One arena plus one AMR per robot, each with a prefix: r1_base, r2_accent, ..."""
-    arena = mujoco.MjSpec.from_file(os.path.join(models_dir, "fleet_arena.xml"))
+
+def build_fleet_model(models_dir: str, robot_ids, world: str = "factory.xml"):
+    """One world plus one AMR per robot, each with a prefix: r1_base, r2_accent, ..."""
+    arena = mujoco.MjSpec.from_file(os.path.join(models_dir, world))
     for robot_id in robot_ids:
         robot = mujoco.MjSpec.from_file(os.path.join(models_dir, "fleet_amr.xml"))
+        # A carton on the deck, hidden (alpha 0) until the robot is carrying something.
+        robot.body("base").add_geom(name="cargo", type=mujoco.mjtGeom.mjGEOM_BOX,
+                                    pos=[-0.06, 0, 0.2], size=[0.12, 0.13, 0.07],
+                                    rgba=CARTON + [0], contype=0, conaffinity=0)
         arena.attach(robot, prefix=f"{robot_id}_", frame=arena.worldbody.add_frame())
     return arena.compile()
 
@@ -42,20 +53,25 @@ class FleetViewer(Node):
         super().__init__("fleet_viewer")
         self.robot_ids = [r for r in self.declare_parameter("robots", ["r1", "r2", "r3"]).value if r]
         self.snapshot = self.declare_parameter("snapshot", "").value
+        world = self.declare_parameter("world", "factory.xml").value
         models_dir = os.path.join(get_package_share_directory("fleet_sim"), "models")
 
-        self.model = build_fleet_model(models_dir, self.robot_ids)
+        self.model = build_fleet_model(models_dir, self.robot_ids, world)
         self.data = mujoco.MjData(self.model)
         self.qpos_adr = {r: self.model.jnt_qposadr[self.model.joint(f"{r}_root").id]
                          for r in self.robot_ids}
         self.ring_mat = {r: self.model.material(f"{r}_accent").id for r in self.robot_ids}
+        self.cargo_geom = {r: self.model.geom(f"{r}_cargo").id for r in self.robot_ids}
+        self.health = {r: "UNKNOWN" for r in self.robot_ids}
+        self.jobs = {}                              # robot_id -> latest TaskStatus
         for i, r in enumerate(self.robot_ids):     # park robots apart until their first pose
-            self.data.qpos[self.qpos_adr[r]:self.qpos_adr[r] + 3] = [-2.5 + 0.6 * i, -2.5, 0.055]
+            self.data.qpos[self.qpos_adr[r]:self.qpos_adr[r] + 3] = [-6.4 + 0.6 * i, -4.6, 0.055]
         mujoco.mj_forward(self.model, self.data)
 
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.create_subscription(PoseStamped, "/fleet/pose", self.on_pose, qos)
         self.create_subscription(FleetSummary, "/fleet/summary", self.on_summary, 10)
+        self.create_subscription(TaskStatus, "/fleet/task_status", self.on_task_status, 50)
 
         if self.snapshot:
             self.create_timer(5.0, self.save_snapshot)
@@ -77,16 +93,43 @@ class FleetViewer(Node):
             mat = self.ring_mat.get(robot.robot_id)
             if mat is not None:
                 self.model.mat_rgba[mat] = STATE_COLOURS.get(robot.state, STATE_COLOURS["UNKNOWN"])
+                self.health[robot.robot_id] = robot.state
+
+    def on_task_status(self, msg: TaskStatus):
+        geom = self.cargo_geom.get(msg.robot_id)
+        if geom is None:
+            return
+        self.model.geom_rgba[geom] = CARTON + [1.0 if msg.carrying else 0.0]
+        self.jobs[msg.robot_id] = msg
+
+    def job_panel(self):
+        """Two text columns for the top-left overlay: robot + health, and what it is doing."""
+        left, right = [], []
+        for r in self.robot_ids:
+            s = self.jobs.get(r)
+            left.append(f"{r}  {self.health[r]}")
+            if s is None:
+                right.append("-")
+                continue
+            what = STATE_WORDS.get(s.state, s.state)
+            cargo = f"{s.cargo} -> " if s.state == "to_dropoff" else ""
+            doing = "idle" if s.state == "idle" else f"{what} {cargo}{s.destination}"
+            right.append(f"{doing}   battery {s.battery_pct:.0f}%")
+        return "\n".join(left), "\n".join(right)
 
     def redraw(self):
         if not self.viewer.is_running():            # window closed: stop the node
             raise SystemExit
         mujoco.mj_forward(self.model, self.data)     # kinematics only: no physics here
+        if self.jobs:
+            left, right = self.job_panel()
+            self.viewer.set_texts((mujoco.mjtFontScale.mjFONTSCALE_100,
+                                   mujoco.mjtGridPos.mjGRID_TOPLEFT, left, right))
         self.viewer.sync()
 
     def save_snapshot(self):
         mujoco.mj_forward(self.model, self.data)
-        with mujoco.Renderer(self.model, 720, 1280) as renderer:
+        with mujoco.Renderer(self.model, 900, 1600) as renderer:
             renderer.update_scene(self.data, camera="overview")
             import PIL.Image
             tmp = self.snapshot + ".tmp.png"

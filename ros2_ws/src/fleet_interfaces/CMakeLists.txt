@@ -10,6 +10,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RobotState.msg"
   "msg/FleetSummary.msg"
   "msg/HealthEvent.msg"
+  "msg/Task.msg"
+  "msg/TaskStatus.msg"
   "srv/ClearFault.srv"
   "srv/InjectFault.srv"
   DEPENDENCIES builtin_interfaces

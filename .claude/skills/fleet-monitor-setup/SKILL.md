@@ -97,4 +97,7 @@ fleet_core from fleet_core/fleet_core/__init__.py.
 - **Stopping nodes in scripts:** a background `ros2 launch ... &` ignores SIGINT (use
   SIGTERM), and `pgrep -f <pattern>` inside `bash -c '...'` also matches that bash
   itself. List PIDs with `ps` and kill exact PIDs. Use `ROS_DOMAIN_ID` to isolate tests.
+- **A running fleet breaks `colcon test`.** The launch test counts robots on the ROS domain; a fleet
+  still running on domain 0 (e.g. `robots:=10`) makes it fail with `10 != 3`. Run tests with
+  `ROS_DOMAIN_ID=99 python -m colcon test`, or stop the fleet first.
 - `pip check` also lists `pynacl requires cffi` from ~/.local; unrelated, ignore.

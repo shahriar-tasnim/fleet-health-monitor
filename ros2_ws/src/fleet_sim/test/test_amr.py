@@ -32,3 +32,13 @@ def test_ticks_rise_while_spinning_in_place():
     before = sim.encoder_ticks()
     sim.step(1.0)
     assert sim.encoder_ticks() - before > 300
+
+
+def test_peer_robot_is_seen_and_solid():
+    sim = AMRSim(MODEL, peers=2)
+    sim.set_peer(0, 1.0, 0.0, 0.0)              # another robot 1 m ahead
+    sim.step(0.1)
+    assert 0.4 < sim.range_m() < 0.7            # 1.0 - our front - its radius
+    sim.drive(8.0, 8.0)                         # drive straight into it, no avoidance
+    sim.step(4.0)
+    assert sim.position()[0] < 0.6              # blocked: it did not drive through

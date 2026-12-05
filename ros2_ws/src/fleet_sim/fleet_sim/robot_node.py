@@ -1,20 +1,26 @@
 """One simulated AMR: steps its own MuJoCo model and publishes a Heartbeat at 2 Hz.
 
+In the factory it also takes jobs from the dispatcher (/fleet/task) and reports
+progress (/fleet/task_status). Health logic never looks at jobs.
+
     ros2 run fleet_sim robot_node --ros-args -p robot_id:=r1
     ros2 run fleet_sim robot_node --ros-args -p robot_id:=r1 -p viewer:=true
 """
+import math
 import os
 import random
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from ament_index_python.packages import get_package_share_directory
-from fleet_interfaces.msg import Heartbeat
+from fleet_interfaces.msg import Heartbeat, Task, TaskStatus
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
 from fleet_sim.amr import AMRSim
+from fleet_sim.route import RouteFollower, gap_ahead, nearest, yaw_from_quat
+from fleet_sim.tasks import CHARGE_RATE_PCT_S, TaskRunner
 
 PHYSICS_BATCH_S = 0.02      # 50 Hz timer, each tick runs 10 MuJoCo steps of 2 ms (500 Hz physics)
 HEARTBEAT_PERIOD_S = 0.5    # 2 Hz
@@ -34,10 +40,29 @@ class RobotNode(Node):
         model = self.declare_parameter("model", os.path.join(
             get_package_share_directory("fleet_sim"), "models", "arena.xml")).value
 
-        self.sim = AMRSim(model)
-        self.sim.set_pose(self.declare_parameter("start_x", 0.0).value,
-                          self.declare_parameter("start_y", 0.0).value,
-                          self.declare_parameter("start_yaw", 0.0).value)
+        # peers: how many other robots share the world. They become solid stand-ins that
+        # follow /fleet/pose, so this robot can see them and avoid them.
+        self.max_peers = self.declare_parameter("peers", 0).value
+        self.sim = AMRSim(model, peers=self.max_peers)
+        self.peer_slot = {}                  # robot_id -> stand-in index
+        self.peer_xy = {}                    # robot_id -> latest (x, y)
+        # route: flat list [x1, y1, x2, y2, ...] of a closed loop. Empty = bounce off walls.
+        flat = list(self.declare_parameter("route", [0.0]).value)
+        self.route = None
+        # jobs: take delivery and charging jobs from the dispatcher (factory world only).
+        self.runner = None
+        if self.declare_parameter("jobs", False).value:
+            self.runner = TaskRunner(self.declare_parameter("start_fraction", 0.0).value)
+            self.sim.set_pose(*self.runner.start_pose)
+        elif len(flat) >= 4:
+            waypoints = list(zip(flat[0::2], flat[1::2]))
+            self.route = RouteFollower(waypoints)
+            (x0, y0), (x1, y1) = waypoints[0], waypoints[1]
+            self.sim.set_pose(x0, y0, math.atan2(y1 - y0, x1 - x0))   # start on the loop
+        else:
+            self.sim.set_pose(self.declare_parameter("start_x", 0.0).value,
+                              self.declare_parameter("start_y", 0.0).value,
+                              self.declare_parameter("start_yaw", 0.0).value)
         self.battery_pct = 100.0
         self.turn_until = 0.0
         self.viewer = None
@@ -49,16 +74,63 @@ class RobotNode(Node):
         self.pub = self.create_publisher(Heartbeat, "/fleet/heartbeat", qos)
         self.create_timer(PHYSICS_BATCH_S, self.physics_tick)
         self.create_timer(HEARTBEAT_PERIOD_S, self.publish_heartbeat)
-        # Pose is only for the fleet viewer; health logic never uses it.
+        # Pose feeds the fleet viewer and the other robots' avoidance; health logic never uses it.
         self.pose_pub = self.create_publisher(PoseStamped, "/fleet/pose", qos)
+        if self.max_peers:
+            self.create_subscription(PoseStamped, "/fleet/pose", self.on_peer_pose, qos)
+        if self.runner is not None:
+            self.status_pub = self.create_publisher(TaskStatus, "/fleet/task_status", 20)
+            self.create_subscription(Task, "/fleet/task", self.on_task, 20)
+            self.create_timer(0.5, self.publish_status)
+            self.last_status = None
         self.create_timer(POSE_PERIOD_S, self.publish_pose)
         self.get_logger().info(f"{self.robot_id} up, model {model}")
 
+    def on_peer_pose(self, msg: PoseStamped):
+        """Another robot moved: put its stand-in there. Our own pose comes back too; skip it."""
+        rid = msg.header.frame_id
+        if rid == self.robot_id:
+            return
+        if rid not in self.peer_slot:
+            if len(self.peer_slot) >= self.max_peers:
+                return
+            self.peer_slot[rid] = len(self.peer_slot)
+        p, q = msg.pose.position, msg.pose.orientation
+        self.peer_xy[rid] = (p.x, p.y)
+        self.sim.set_peer(self.peer_slot[rid], p.x, p.y, yaw_from_quat(q.w, q.x, q.y, q.z))
+
+    def on_task(self, msg: Task):
+        if msg.robot_id == self.robot_id and self.runner.assign(
+                msg.task_id, msg.kind, msg.cargo, msg.pickup, msg.dropoff):
+            self.get_logger().info(f"job {msg.task_id}: {msg.kind} {msg.cargo} "
+                                   f"{msg.pickup} -> {msg.dropoff}")
+            self.publish_status()
+
+    def publish_status(self):
+        r = self.runner
+        msg = TaskStatus()
+        msg.robot_id, msg.task_id, msg.state = self.robot_id, r.task_id, r.state
+        msg.carrying, msg.cargo, msg.destination = r.carrying, r.cargo, r.destination
+        msg.plan_node, msg.battery_pct = r.plan_node, float(self.battery_pct)
+        self.status_pub.publish(msg)
+        self.last_status = (r.task_id, r.state, r.carrying)
+
+    def clear_range(self, x, y, yaw):
+        """Distance to the nearest thing ahead: rangefinder ray, or a robot in our lane."""
+        return nearest(self.sim.range_m(), gap_ahead(x, y, yaw, self.peer_xy.values()))
+
     def drive_pattern(self):
-        """Drive straight; when a wall gets close, spin in place for a moment."""
+        """Follow the route if there is one; otherwise bounce off walls."""
+        (x, y, _), quat = self.sim.pose()
+        yaw = yaw_from_quat(*quat)
+        if self.runner is not None:
+            return self.runner.command(x, y, yaw, self.clear_range(x, y, yaw), self.sim.time,
+                                       self.battery_pct, list(self.peer_xy.values()))
+        if self.route is not None:
+            return self.route.command(x, y, yaw, self.clear_range(x, y, yaw))
         if self.sim.time < self.turn_until:
             return -TURN_RAD_S, TURN_RAD_S
-        rng = self.sim.range_m()
+        rng = self.clear_range(x, y, yaw)
         if 0 < rng < WALL_DISTANCE_M:
             self.turn_until = self.sim.time + TURN_TIME_S
             return -TURN_RAD_S, TURN_RAD_S
@@ -72,6 +144,11 @@ class RobotNode(Node):
         effort = (abs(left) + abs(right)) / (2 * CRUISE_RAD_S)
         self.battery_pct = max(0.0, self.battery_pct
                                - self.drain_rate * (0.02 + 0.08 * effort) * PHYSICS_BATCH_S)
+        if self.runner is not None:
+            if self.runner.state == "charging":
+                self.battery_pct = min(100.0, self.battery_pct + CHARGE_RATE_PCT_S * PHYSICS_BATCH_S)
+            if (self.runner.task_id, self.runner.state, self.runner.carrying) != self.last_status:
+                self.publish_status()             # tell the dispatcher at once
         if self.viewer is not None:
             self.viewer.sync()
 

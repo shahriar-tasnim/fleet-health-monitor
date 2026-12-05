@@ -1,0 +1,5 @@
+<mujoco model="factory_robot">
+  <!-- One robot's own world: the factory hall plus one AMR. -->
+  <include file="factory.xml"/>
+  <include file="fleet_amr.xml"/>
+</mujoco>

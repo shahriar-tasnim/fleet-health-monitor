@@ -4,12 +4,29 @@ import math
 import mujoco
 
 TICKS_PER_REV = 1024          # a typical wheel encoder resolution
+PEER_PARK = (50.0, 50.0)      # where unseen peers wait, far outside any world
+PEER_Z = 0.1                  # centre height of a peer's collision cylinder
 
 
 class AMRSim:
-    def __init__(self, model_path: str):
-        self.model = mujoco.MjModel.from_xml_path(model_path)
+    def __init__(self, model_path: str, peers: int = 0):
+        """peers: how many other robots to add as solid stand-ins.
+
+        Each robot simulates alone, so the others are mocap bodies that we move to their
+        published poses. Our rangefinder sees them, and we bump into them if we get that far.
+        """
+        if peers:
+            spec = mujoco.MjSpec.from_file(model_path)
+            for k in range(peers):
+                body = spec.worldbody.add_body(
+                    name=f"peer{k}", mocap=True, pos=[PEER_PARK[0] + k, PEER_PARK[1], PEER_Z])
+                body.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.23, 0.07, 0],
+                              rgba=[0.55, 0.57, 0.62, 1])
+            self.model = spec.compile()
+        else:
+            self.model = mujoco.MjModel.from_xml_path(model_path)
         self.data = mujoco.MjData(self.model)
+        self._peer_mocap = [int(self.model.body(f"peer{k}").mocapid[0]) for k in range(peers)]
         self._left = self.model.actuator("left_wheel_vel").id
         self._right = self.model.actuator("right_wheel_vel").id
         self._last_wheels = self._wheel_angles()
@@ -22,6 +39,12 @@ class AMRSim:
         self.data.qpos[adr + 3:adr + 7] = [math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]
         mujoco.mj_forward(self.model, self.data)
         self._last_wheels = self._wheel_angles()
+
+    def set_peer(self, k: int, x: float, y: float, yaw: float) -> None:
+        """Move stand-in k to another robot's latest pose."""
+        m = self._peer_mocap[k]
+        self.data.mocap_pos[m] = [x, y, PEER_Z]
+        self.data.mocap_quat[m] = [math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]
 
     def pose(self):
         """(x, y, z) position and (w, x, y, z) orientation quaternion of the chassis."""
