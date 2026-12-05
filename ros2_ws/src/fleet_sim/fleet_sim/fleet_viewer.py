@@ -3,12 +3,14 @@
 Each robot still simulates in its own world. This node only *draws*: it copies each
 robot's published pose into one scene and colours its light ring by health state.
 A carton on a robot's deck means it is carrying a part; the top-left panel lists jobs.
+Parts ride the conveyor from CNC-1 to CNC-2 (just for looks: robots never touch them).
 
     ros2 run fleet_sim fleet_viewer --ros-args -p robots:="[r1, r2, r3]"
     ros2 run fleet_sim fleet_viewer --ros-args -p snapshot:=/tmp/fleet.png   # no window
     ros2 run fleet_sim fleet_viewer --ros-args -p world:=fleet_arena.xml     # plain arena
 """
 import os
+import time
 
 import mujoco
 import mujoco.viewer
@@ -33,6 +35,15 @@ CARTON = [0.72, 0.55, 0.33]
 STATE_WORDS = {"idle": "idle", "to_pickup": "to", "loading": "loading at",
                "to_dropoff": "carrying", "unloading": "unloading at",
                "to_charger": "to charger", "charging": "charging at", "leaving_dock": "leaving dock"}
+
+BELT_START, BELT_END = -3.9, 3.9    # conveyor ends (m along x): parts appear and vanish here
+BELT_SPEED = 0.25                   # m/s
+
+
+def belt_x(start_x, seconds):
+    """Where a conveyor part that started at start_x is after `seconds`, looping end to start."""
+    length = BELT_END - BELT_START
+    return BELT_START + (start_x - BELT_START + BELT_SPEED * seconds) % length
 
 
 def build_fleet_model(models_dir: str, robot_ids, world: str = "factory.xml"):
@@ -64,6 +75,10 @@ class FleetViewer(Node):
         self.cargo_geom = {r: self.model.geom(f"{r}_cargo").id for r in self.robot_ids}
         self.health = {r: "UNKNOWN" for r in self.robot_ids}
         self.jobs = {}                              # robot_id -> latest TaskStatus
+        # Conveyor parts (factory world only): remember where each one starts.
+        self.belt = [(g, float(self.model.geom_pos[g][0])) for g in range(self.model.ngeom)
+                     if (self.model.geom(g).name or "").startswith("conv_part")]
+        self.started = time.monotonic()
         for i, r in enumerate(self.robot_ids):     # park robots apart until their first pose
             self.data.qpos[self.qpos_adr[r]:self.qpos_adr[r] + 3] = [-6.4 + 0.6 * i, -4.6, 0.055]
         mujoco.mj_forward(self.model, self.data)
@@ -117,9 +132,15 @@ class FleetViewer(Node):
             right.append(f"{doing}   battery {s.battery_pct:.0f}%")
         return "\n".join(left), "\n".join(right)
 
+    def move_belt(self):
+        seconds = time.monotonic() - self.started
+        for geom, start_x in self.belt:
+            self.model.geom_pos[geom][0] = belt_x(start_x, seconds)
+
     def redraw(self):
         if not self.viewer.is_running():            # window closed: stop the node
             raise SystemExit
+        self.move_belt()
         mujoco.mj_forward(self.model, self.data)     # kinematics only: no physics here
         if self.jobs:
             left, right = self.job_panel()
@@ -128,6 +149,7 @@ class FleetViewer(Node):
         self.viewer.sync()
 
     def save_snapshot(self):
+        self.move_belt()
         mujoco.mj_forward(self.model, self.data)
         with mujoco.Renderer(self.model, 900, 1600) as renderer:
             renderer.update_scene(self.data, camera="overview")

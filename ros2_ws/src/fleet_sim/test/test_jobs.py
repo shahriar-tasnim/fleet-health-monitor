@@ -76,3 +76,10 @@ def test_robot_delivers_a_part_in_the_factory():
             break
     assert seen == ["to_pickup", "loading", "to_dropoff", "unloading", "idle"]
     assert not runner.carrying and runner.last_node == "CNC-1"
+
+
+def test_conveyor_parts_ride_the_belt_and_loop():
+    import pytest
+    viewer = pytest.importorskip("fleet_sim.fleet_viewer")    # needs ROS sourced
+    assert viewer.belt_x(-2.6, 4.0) == pytest.approx(-1.6)    # 0.25 m/s for 4 s
+    assert viewer.belt_x(3.8, 2.0) == pytest.approx(-3.5)     # 0.4 m past the end: back at the start
