@@ -11,8 +11,17 @@
     "to": "now"
   },
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "editable": true,
+  "links": [
+    {
+      "title": "Fleet Floor Map",
+      "type": "link",
+      "url": "/d/fleet-floor-map",
+      "icon": "dashboard",
+      "tooltip": "Where every robot is, and faults by zone"
+    }
+  ],
   "panels": [
     {
       "type": "stat",

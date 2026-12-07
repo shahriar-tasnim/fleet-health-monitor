@@ -9,6 +9,7 @@ telemetry.py). Turn them off with -p metrics_port:=0 or -p mqtt_host:="".
 import rclpy
 from fleet_interfaces.msg import FleetSummary, HealthEvent, Heartbeat
 from fleet_interfaces.srv import ClearFault
+from geometry_msgs.msg import PoseStamped
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -16,6 +17,19 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from fleet_core import FaultType, FleetMonitor
 from fleet_monitor import telemetry
 from fleet_monitor.convert import event_to_msg, heartbeat_from_msg, summary_to_msg
+
+try:                                    # the factory floor plan, for "where did it break"
+    from fleet_sim.factory_map import UNKNOWN as NO_ZONE
+    from fleet_sim.factory_map import zone as zone_of
+    from fleet_sim.factory_map import zones as all_zones
+except ImportError:                     # monitor installed without the simulator
+    NO_ZONE = "UNKNOWN"
+
+    def zone_of(x, y):
+        return NO_ZONE
+
+    def all_zones():
+        return [NO_ZONE]
 
 
 class MonitorNode(Node):
@@ -36,6 +50,10 @@ class MonitorNode(Node):
         event_qos = QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE,
                                durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Heartbeat, "/fleet/heartbeat", self.on_heartbeat, hb_qos)
+        # Robots publish their pose at 20 Hz; keep the latest, export it at 2 Hz.
+        self.poses = {}                                  # robot_id -> (x, y, yaw)
+        self.create_subscription(PoseStamped, "/fleet/pose", self.on_pose, hb_qos)
+        self.create_timer(0.5, self.export_poses)        # 2 Hz
         self.summary_pub = self.create_publisher(FleetSummary, "/fleet/summary", 10)
         self.event_pub = self.create_publisher(HealthEvent, "/fleet/events", event_qos)
         self.create_service(ClearFault, "/fleet/clear_fault", self.on_clear_fault)
@@ -50,7 +68,7 @@ class MonitorNode(Node):
         if not port:
             return None
         try:
-            exporter = telemetry.MetricsExporter(port)
+            exporter = telemetry.MetricsExporter(port, zones=all_zones())
         except (ImportError, OSError) as e:          # library missing or port taken
             self.get_logger().warning(f"Prometheus metrics off: {e}")
             return None
@@ -75,19 +93,34 @@ class MonitorNode(Node):
     def on_heartbeat(self, msg: Heartbeat):
         self.monitor.ingest(heartbeat_from_msg(msg), now=self.now())
 
+    def on_pose(self, msg: PoseStamped):
+        robot, x, y, yaw = telemetry.pose_from_msg(msg)
+        if robot:
+            self.poses[robot] = (x, y, yaw)
+
+    def export_poses(self):
+        if self.metrics is not None and self.poses:
+            self.metrics.update_poses(self.poses)
+
+    def zone(self, robot_id):
+        """The zone the robot was last seen in (its last pose), or UNKNOWN."""
+        pose = self.poses.get(robot_id)
+        return NO_ZONE if pose is None else zone_of(pose[0], pose[1])
+
     def evaluate(self):
         for event in self.monitor.evaluate(now=self.now()):
             self.publish_event(event)
 
     def publish_event(self, event):
         fault = event.fault.value if event.fault else "-"
+        zone = self.zone(event.robot_id)
         self.get_logger().info(f"{event.robot_id}: {event.old_state.value} -> "
-                               f"{event.new_state.value} ({fault} {event.detail})")
+                               f"{event.new_state.value} ({fault} {event.detail}) at {zone}")
         self.event_pub.publish(event_to_msg(event))
         if self.metrics is not None:
-            self.metrics.count_event(event)
+            self.metrics.count_event(event, zone)
         if self.mqtt is not None:
-            self.mqtt.publish(*telemetry.event_message(event, self.now()))
+            self.mqtt.publish(*telemetry.event_message(event, self.now(), zone))
 
     def publish_summary(self):
         self.summary_pub.publish(summary_to_msg(self.monitor, self.now()))

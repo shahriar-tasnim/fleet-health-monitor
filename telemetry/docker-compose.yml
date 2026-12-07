@@ -3,7 +3,8 @@
 #
 #   cd telemetry && docker compose up -d
 #   Grafana     http://localhost:3000   (opens on the Fleet Health dashboard, with the
-#               fleet control buttons from http://localhost:8001 built in)
+#               fleet control buttons from http://localhost:8001 built in; the Fleet Floor
+#               Map dashboard shows where every robot is)
 #   Prometheus  http://localhost:9090
 #   MQTT        docker compose exec mosquitto mosquitto_sub -t 'fleet/#' -v
 #   stop        docker compose down
@@ -27,6 +28,7 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fleet.json
       GF_PANELS_DISABLE_SANITIZE_HTML: "true"     # lets the dashboard embed the fleet control page
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s      # the floor map refreshes every second
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

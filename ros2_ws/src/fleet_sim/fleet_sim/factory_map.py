@@ -166,3 +166,72 @@ def near_lane(x, y, within_m=0.4):
         if math.dist((x, y), (ax + t * (bx - ax), ay + t * (by - ay))) < within_m:
             return True
     return False
+
+
+# ---- zones: where on the floor something happened -----------------------------------------
+# A zone is a named place for grouping events ("faults by zone"): a station or pad if the robot
+# is at one, else the lane segment or dock it is on, else open floor.
+# The zone functions and the Grafana floor map take the layout as data (see layout()), so a
+# different warehouse layout can be passed in instead of this factory.
+AT_STOP_M = 0.6       # this close to a station or pad counts as being at it
+ON_PATH_M = 0.6       # this close to the lane or dock path counts as being on it
+DOCK = "DOCK"
+FLOOR = "FLOOR"
+UNKNOWN = "UNKNOWN"   # no pose seen yet
+
+
+def layout():
+    """This factory as plain data: the closed lane loop, the dock polyline (from the lane node
+    it leaves at), and the named stops (stations and pads), each as [(name, (x, y)), ...]."""
+    return {
+        "lane": list(LANE),
+        "dock": [("SW", POINTS["SW"])] + list(DOCK_PATH),
+        "stops": [(name, POINTS[name]) for name, _ in LANE if name in STATIONS]
+                 + [(name, POINTS[name]) for name in reversed(PADS)],
+    }
+
+
+def _segment_distance(p, a, b):
+    """Distance from point p to the segment a-b."""
+    (x, y), (ax, ay), (bx, by) = p, a, b
+    length2 = (bx - ax) ** 2 + (by - ay) ** 2
+    if length2 == 0:
+        return math.dist(p, a)
+    t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length2))
+    return math.dist(p, (ax + t * (bx - ax), ay + t * (by - ay)))
+
+
+def lane_segments(lane=None):
+    """(name, start, end) for every segment of a closed lane, in driving order: "A → B"."""
+    lane = LANE if lane is None else lane
+    n = len(lane)
+    return [(f"{lane[k][0]} → {lane[(k + 1) % n][0]}", lane[k][1], lane[(k + 1) % n][1])
+            for k in range(n)]
+
+
+def zone(x, y, plan=None):
+    """The zone name for floor position (x, y) in metres, on `plan` (default: layout()).
+
+    A stop (station or pad) within AT_STOP_M wins, nearest first; otherwise the nearest lane
+    segment, or DOCK, if within ON_PATH_M; otherwise FLOOR.
+    """
+    plan = layout() if plan is None else plan
+    p = (x, y)
+    if plan["stops"]:
+        d, name = min((math.dist(p, point), name) for name, point in plan["stops"])
+        if d <= AT_STOP_M:
+            return name
+    d, name = min((_segment_distance(p, a, b), name) for name, a, b in lane_segments(plan["lane"]))
+    dock_points = [point for _, point in plan["dock"]]
+    dock = min((_segment_distance(p, a, b) for a, b in itertools.pairwise(dock_points)),
+               default=math.inf)
+    if min(d, dock) > ON_PATH_M:
+        return FLOOR
+    return DOCK if dock < d else name
+
+
+def zones(plan=None):
+    """Every name zone() can return on `plan`, plus UNKNOWN."""
+    plan = layout() if plan is None else plan
+    stops = [name for name, _ in plan["stops"]]
+    return stops + [name for name, _, _ in lane_segments(plan["lane"])] + [DOCK, FLOOR, UNKNOWN]

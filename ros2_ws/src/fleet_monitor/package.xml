@@ -9,6 +9,8 @@
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>fleet_interfaces</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>fleet_sim</exec_depend>  <!-- factory_map.zone: where a fault happened -->
   <!-- fleet_core is pip-installed (editable) in the venv, so it is not listed here -->
 
   <test_depend>python3-pytest</test_depend>

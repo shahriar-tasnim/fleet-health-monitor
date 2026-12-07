@@ -7,4 +7,9 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
     jsonData:
-      timeInterval: 2s
+      timeInterval: 1s
+  # Static data for dashboards: the floor map draws the lane and stations from CSV in its JSON.
+  - name: TestData
+    uid: testdata
+    type: grafana-testdata-datasource
+    access: proxy

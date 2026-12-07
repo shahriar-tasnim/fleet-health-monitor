@@ -1,6 +1,6 @@
 global:
-  scrape_interval: 2s          # fast enough to see a fault appear within a couple of seconds
-  evaluation_interval: 2s
+  scrape_interval: 1s          # fast enough for the floor map to keep up with moving robots
+  evaluation_interval: 1s
 
 scrape_configs:
   - job_name: fleet_monitor

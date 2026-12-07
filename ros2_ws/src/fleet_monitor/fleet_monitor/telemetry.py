@@ -4,7 +4,10 @@ Prometheus scrapes http://<host>:8000/metrics:
     fleet_robots{state}            robots in each health state
     robot_state{robot}             0 UNKNOWN, 1 HEALTHY, 2 DEGRADED, 3 FAULTED, 4 OFFLINE
     robot_battery_pct{robot}       last reported battery
-    fault_events_total{fault}      faults raised since the monitor started
+    robot_x_m{robot}, robot_y_m{robot}, robot_yaw_rad{robot}
+                                   last pose on the floor (from /fleet/pose, updated at 2 Hz)
+    fault_events_total{fault,zone} faults raised since the monitor started, by where the robot
+                                   was (fleet_sim.factory_map.zone)
 
 MQTT gets one retained JSON message per robot on fleet/<robot_id>/state every second, and
 every health change on fleet/events.
@@ -13,6 +16,7 @@ Both are optional: if the library is missing, the port is taken or there is no b
 the monitor logs a warning and carries on.
 """
 import json
+import math
 
 STATE_CODE = {"UNKNOWN": 0, "HEALTHY": 1, "DEGRADED": 2, "FAULTED": 3, "OFFLINE": 4}
 
@@ -39,24 +43,35 @@ def state_counts(rows):
     return counts
 
 
+def yaw_from_quaternion(w, x, y, z):
+    """Heading in radians (rotation about the vertical axis) from a unit quaternion."""
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def pose_from_msg(msg):
+    """(robot_id, x, y, yaw) from a geometry_msgs PoseStamped whose frame_id is the robot id."""
+    p, q = msg.pose.position, msg.pose.orientation
+    return msg.header.frame_id, p.x, p.y, yaw_from_quaternion(q.w, q.x, q.y, q.z)
+
+
 def state_message(row, now):
     """(topic, payload) for one robot's MQTT state message."""
     return f"fleet/{row['robot']}/state", json.dumps(dict(row, stamp=round(now, 3)))
 
 
-def event_message(event, now):
+def event_message(event, now, zone=None):
     """(topic, payload) for a fleet_core HealthEvent."""
     return "fleet/events", json.dumps({
         "robot": event.robot_id, "old_state": event.old_state.value,
         "new_state": event.new_state.value,
         "fault": event.fault.value if event.fault else None,
-        "detail": event.detail, "stamp": round(now, 3)})
+        "detail": event.detail, "zone": zone, "stamp": round(now, 3)})
 
 
 class MetricsExporter:
     """Prometheus gauges and a counter, served over HTTP on `port`."""
 
-    def __init__(self, port=None):
+    def __init__(self, port=None, zones=("UNKNOWN",)):
         from prometheus_client import CollectorRegistry, Counter, Gauge, start_http_server
         self.registry = CollectorRegistry()
         self.fleet = Gauge("fleet_robots", "Robots in each health state", ["state"],
@@ -65,10 +80,18 @@ class MetricsExporter:
                            ["robot"], registry=self.registry)
         self.battery = Gauge("robot_battery_pct", "Last reported battery level", ["robot"],
                              registry=self.registry)
+        self.x = Gauge("robot_x_m", "Robot position on the floor, x (m)", ["robot"],
+                       registry=self.registry)
+        self.y = Gauge("robot_y_m", "Robot position on the floor, y (m)", ["robot"],
+                       registry=self.registry)
+        self.yaw = Gauge("robot_yaw_rad", "Robot heading, anticlockwise from +x (rad)", ["robot"],
+                         registry=self.registry)
         self.faults = Counter("fault_events", "Faults raised since the monitor started",
-                              ["fault"], registry=self.registry)
+                              ["fault", "zone"], registry=self.registry)
+        # Show zeros from the start, so increase() sees the first fault in every zone.
         for fault in ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP"):
-            self.faults.labels(fault=fault)           # show zeros from the start
+            for zone in zones:
+                self.faults.labels(fault=fault, zone=zone)
         if port:
             start_http_server(port, registry=self.registry)
 
@@ -80,9 +103,16 @@ class MetricsExporter:
             if row["battery_pct"] is not None:
                 self.battery.labels(robot=row["robot"]).set(row["battery_pct"])
 
-    def count_event(self, event):
+    def update_poses(self, poses):
+        """poses: {robot_id: (x, y, yaw)}."""
+        for robot, (x, y, yaw) in poses.items():
+            self.x.labels(robot=robot).set(round(x, 3))
+            self.y.labels(robot=robot).set(round(y, 3))
+            self.yaw.labels(robot=robot).set(round(yaw, 3))
+
+    def count_event(self, event, zone="UNKNOWN"):
         if event.fault is not None and event.detail == "raised":
-            self.faults.labels(fault=event.fault.value).inc()
+            self.faults.labels(fault=event.fault.value, zone=zone).inc()
 
     def text(self):
         from prometheus_client import generate_latest

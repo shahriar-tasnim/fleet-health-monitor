@@ -156,8 +156,21 @@ python tools/measure_latency.py              # about 10 minutes
 State tiles, the fleet control panel (health, job, battery and buttons for every robot), the
 health timeline per robot, battery levels and faults raised per 30 s. Prometheus metrics on
 `localhost:8000/metrics`: `fleet_robots{state}`, `robot_state{robot}`,
-`robot_battery_pct{robot}`, `fault_events_total{fault}`. MQTT: one retained JSON message per
-robot on `fleet/<id>/state` every second, and every health change on `fleet/events`.
+`robot_battery_pct{robot}`, `robot_x_m{robot}`, `robot_y_m{robot}`, `robot_yaw_rad{robot}`,
+`fault_events_total{fault,zone}`. MQTT: one retained JSON message per robot on
+`fleet/<id>/state` every second, and every health change (with its zone) on `fleet/events`.
+
+### Fleet Floor Map
+
+![Fleet Floor Map: robots on the factory lane, r4 E-stopped in red, faults by zone](docs/floor_map_estop.png)
+
+A second dashboard (linked from Fleet Health) draws the lane, charging dock and stations, every
+robot as a dot coloured by health state, a 2-minute trail behind each, and faults by zone for
+the last hour. A zone is the station or pad a robot was at, else its lane segment (`RACK-B →
+RACK-C`), the dock or open floor, from its last pose (`factory_map.zone`). It refreshes every
+second; in a 10-robot run the positions it showed were at most 1.3 s behind the real ones
+(plus up to 1 s until the next refresh). The map is generated from the floor plan: after
+changing `fleet_sim/factory_map.py`, run `python tools/make_floor_map.py`.
 
 ## When a robot breaks down
 
