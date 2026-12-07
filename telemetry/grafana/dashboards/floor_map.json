@@ -1,0 +1,668 @@
+{
+  "uid": "fleet-floor-map",
+  "title": "Fleet Floor Map",
+  "tags": [
+    "fleet"
+  ],
+  "timezone": "browser",
+  "refresh": "1s",
+  "time": {
+    "from": "now-2m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "1s",
+      "2s",
+      "5s",
+      "10s",
+      "30s"
+    ]
+  },
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "links": [
+    {
+      "title": "Fleet Health",
+      "type": "link",
+      "url": "/d/fleet-health",
+      "icon": "dashboard",
+      "tooltip": "State tiles, control panel, battery"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "xychart",
+      "pluginVersion": "13.2.7",
+      "title": "Floor map (dots: robots now, trails: last 2 min)",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 19,
+        "w": 17,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "testdata"
+          },
+          "scenarioId": "csv_content",
+          "csvContent": "x,y,name\n-6.2,-2.2,SW\n-4.8,-2.2,DOCK-OUT\n-3.5,-2.2,PACK-1\n0.0,-2.2,PACK-2\n3.5,-2.2,PACK-3\n5.0,-2.2,SHIP\n6.2,-2.2,SE\n6.2,0.0,CNC-2\n6.2,2.2,NE\n5.0,2.2,RACK-A\n2.0,2.2,RACK-B\n-2.0,2.2,RACK-C\n-5.0,2.2,RACK-D\n-6.2,2.2,NW\n-6.2,0.0,CNC-1\n-6.2,-2.2,SW",
+          "alias": "lane"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "testdata"
+          },
+          "scenarioId": "csv_content",
+          "csvContent": "x,y,name\n-6.2,-2.2,SW\n-6.2,-3.1,PAD-1\n-6.2,-4.0,PAD-2\n-6.2,-4.6,DOCK-SW\n-5.3,-4.6,PAD-3\n-4.8,-4.6,DOCK-SE\n-4.8,-3.2,DOCK-HOLD\n-4.8,-2.2,DOCK-OUT",
+          "alias": "dock"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "testdata"
+          },
+          "scenarioId": "csv_content",
+          "csvContent": "x,y,name\n-3.5,-2.2,PACK-1\n0.0,-2.2,PACK-2\n3.5,-2.2,PACK-3\n6.2,0.0,CNC-2\n5.0,2.2,RACK-A\n2.0,2.2,RACK-B\n-2.0,2.2,RACK-C\n-5.0,2.2,RACK-D\n-6.2,0.0,CNC-1\n-6.2,-3.1,PAD-1\n-6.2,-4.0,PAD-2\n-5.3,-4.6,PAD-3",
+          "alias": "stations"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) (robot_x_m)",
+          "format": "table",
+          "instant": false,
+          "range": true,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) (robot_y_m)",
+          "format": "table",
+          "instant": false,
+          "range": true,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) (robot_state)",
+          "format": "table",
+          "instant": false,
+          "range": true,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
+        },
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) (robot_x_m)",
+          "format": "table",
+          "instant": true,
+          "range": false,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) (robot_y_m)",
+          "format": "table",
+          "instant": true,
+          "range": false,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
+        },
+        {
+          "refId": "I",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) (robot_state)",
+          "format": "table",
+          "instant": true,
+          "range": false,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {},
+          "filter": {
+            "id": "byRefId",
+            "options": "/^(D|E|F)$/"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {},
+          "filter": {
+            "id": "byRefId",
+            "options": "/^(G|H|I)$/"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value #D": "x",
+              "Value #E": "y",
+              "Value #F": "state",
+              "Value #G": "x",
+              "Value #H": "y",
+              "Value #I": "state"
+            }
+          }
+        }
+      ],
+      "options": {
+        "mapping": "manual",
+        "series": [
+          {
+            "name": {
+              "fixed": "lane"
+            },
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 2
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "x"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "y"
+              }
+            }
+          },
+          {
+            "name": {
+              "fixed": "dock"
+            },
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 3
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "x"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "y"
+              }
+            }
+          },
+          {
+            "name": {
+              "fixed": "stations"
+            },
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 4
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "x"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "y"
+              }
+            }
+          },
+          {
+            "name": {
+              "fixed": "trail"
+            },
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 1
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "x"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "y"
+              }
+            },
+            "color": {
+              "matcher": {
+                "id": "byName",
+                "options": "state"
+              }
+            }
+          },
+          {
+            "name": {
+              "fixed": "robots"
+            },
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 0
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "x"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "y"
+              }
+            },
+            "color": {
+              "matcher": {
+                "id": "byName",
+                "options": "state"
+              }
+            }
+          }
+        ],
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "show": "points",
+            "pointSize": {
+              "fixed": 5
+            },
+            "pointShape": "circle",
+            "fillOpacity": 60,
+            "lineWidth": 2,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "x"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": -7.0
+              },
+              {
+                "id": "max",
+                "value": 7.0
+              },
+              {
+                "id": "unit",
+                "value": "lengthm"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "y"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": -5.0
+              },
+              {
+                "id": "max",
+                "value": 5.0
+              },
+              {
+                "id": "unit",
+                "value": "lengthm"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": -0.5,
+                      "to": 0.5,
+                      "result": {
+                        "text": "UNKNOWN",
+                        "color": "blue",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 0.5,
+                      "to": 1.5,
+                      "result": {
+                        "text": "HEALTHY",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 1.5,
+                      "to": 2.5,
+                      "result": {
+                        "text": "DEGRADED",
+                        "color": "orange",
+                        "index": 2
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 2.5,
+                      "to": 3.5,
+                      "result": {
+                        "text": "FAULTED",
+                        "color": "red",
+                        "index": 3
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 3.5,
+                      "to": 4.5,
+                      "result": {
+                        "text": "OFFLINE",
+                        "color": "gray",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "custom.show",
+                "value": "lines"
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 8
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4a4d55"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "custom.show",
+                "value": "lines"
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 4
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4a4d55"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "custom.pointShape",
+                "value": "square"
+              },
+              {
+                "id": "custom.pointSize.fixed",
+                "value": 12
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c7c9d1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "merge-D-E-F"
+            },
+            "properties": [
+              {
+                "id": "custom.pointSize.fixed",
+                "value": 4
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 35
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "merge-G-H-I"
+            },
+            "properties": [
+              {
+                "id": "custom.pointSize.fixed",
+                "value": 20
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "type": "barchart",
+      "title": "Faults by zone (last hour)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "timeFrom": "1h",
+      "gridPos": {
+        "h": 11,
+        "w": 7,
+        "x": 17,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "expr": "sort_desc(round(sum by (zone) (increase(fault_events_total[$__range]))) > 0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "faults"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "zone",
+        "showValue": "always",
+        "barWidth": 0.6,
+        "groupWidth": 0.7,
+        "stacking": "none",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "text",
+      "title": "Key",
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 17,
+        "y": 11
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"line-height:1.7\"><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#5794F2;margin-right:8px\"></span>UNKNOWN</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#73BF69;margin-right:8px\"></span>HEALTHY</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#FF9830;margin-right:8px\"></span>DEGRADED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#F2495C;margin-right:8px\"></span>FAULTED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#8e8e8e;margin-right:8px\"></span>OFFLINE</div><p style=\"margin-top:8px\">Grey line: the one-way AMR lane (counter-clockwise); dashed: the charging dock; squares: stations and pads. Hover a dot for the robot.</p><p><a href=\"/d/fleet-health\">Back to Fleet Health</a></p></div>"
+      }
+    }
+  ]
+}

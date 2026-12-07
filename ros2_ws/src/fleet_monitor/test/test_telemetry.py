@@ -1,4 +1,6 @@
 import json
+import math
+from types import SimpleNamespace
 
 import pytest
 from fleet_monitor import telemetry
@@ -30,6 +32,23 @@ def test_mqtt_messages_are_json_per_robot():
     assert topic == "fleet/r1/state" and json.loads(payload)["state"] == "HEALTHY"
     topic, payload = telemetry.event_message(events[-1], now=5.0)
     assert topic == "fleet/events" and json.loads(payload)["robot"] == "r2"
+    _, payload = telemetry.event_message(events[-1], now=5.0, zone="PACK-2")
+    assert json.loads(payload)["zone"] == "PACK-2"
+
+
+def pose_msg(robot, x, y, yaw):
+    """A stand-in for geometry_msgs PoseStamped (same attribute names)."""
+    q = SimpleNamespace(w=math.cos(yaw / 2), x=0.0, y=0.0, z=math.sin(yaw / 2))
+    return SimpleNamespace(header=SimpleNamespace(frame_id=robot),
+                           pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y, z=0.1),
+                                                orientation=q))
+
+
+@pytest.mark.parametrize("yaw", [0.0, 0.5, math.pi / 2, -2.0, 3.0])
+def test_pose_from_msg(yaw):
+    robot, x, y, got = telemetry.pose_from_msg(pose_msg("r4", 1.5, -2.2, yaw))
+    assert (robot, x, y) == ("r4", 1.5, -2.2)
+    assert got == pytest.approx(yaw)
 
 
 def test_prometheus_metrics():
@@ -44,5 +63,29 @@ def test_prometheus_metrics():
     assert 'robot_state{robot="r2"} 3.0' in text
     assert 'robot_battery_pct{robot="r1"} 80.0' in text
     raised = sum(e.fault is not None and e.detail == "raised" for e in events)
-    assert 'fault_events_total{fault="ESTOP"} 1.0' in text and raised >= 2
+    assert 'fault_events_total{fault="ESTOP",zone="UNKNOWN"} 1.0' in text and raised >= 2
     assert FaultType.LOW_BATTERY.value in text
+
+
+def test_pose_gauges():
+    pytest.importorskip("prometheus_client")
+    exporter = telemetry.MetricsExporter(port=None)
+    exporter.update_poses({"r1": (1.23456, -2.2, 0.5), "r2": (-6.2, 0.0, -math.pi / 2)})
+    text = exporter.text()
+    assert 'robot_x_m{robot="r1"} 1.235' in text and 'robot_y_m{robot="r1"} -2.2' in text
+    assert 'robot_yaw_rad{robot="r2"} -1.571' in text
+    exporter.update_poses({"r1": (2.0, -2.2, 0.5)})        # moved: the gauge follows
+    assert 'robot_x_m{robot="r1"} 2.0' in exporter.text()
+
+
+def test_faults_are_counted_by_zone():
+    pytest.importorskip("prometheus_client")
+    _, events = fleet()
+    exporter = telemetry.MetricsExporter(port=None, zones=["PACK-2", "UNKNOWN"])
+    text = exporter.text()          # every fault x zone starts at 0, so increase() sees the first
+    assert 'fault_events_total{fault="ESTOP",zone="PACK-2"} 0.0' in text
+    for event in events:
+        exporter.count_event(event, zone="PACK-2")
+    text = exporter.text()
+    assert 'fault_events_total{fault="ESTOP",zone="PACK-2"} 1.0' in text
+    assert 'fault_events_total{fault="ESTOP",zone="UNKNOWN"} 0.0' in text
