@@ -1,0 +1,79 @@
+# A cross-dock: trucks unload at the inbound doors on the north wall, goods are sorted in
+# the middle, and loaded out through the outbound doors on the south wall. Robots drive a
+# one-way loop past all the doors; two two-way aisles cross the sorting area. Some pallets
+# go straight across from an inbound door to an outbound door.
+name: cross_dock
+title: Cross dock
+hall: [-7.0, 7.0, -5.0, 5.0]
+
+nodes:
+  NE: [5.6, 3.0]
+  IN-1: [4.0, 3.0]                # inbound doors (north)
+  T2: [2.0, 3.0]
+  IN-2: [0.0, 3.0]
+  T1: [-2.0, 3.0]
+  IN-3: [-4.0, 3.0]
+  NW: [-5.6, 3.0]
+  DOCK-IN: [-5.6, 1.6]            # the charging dock leaves the loop here
+  W: [-5.6, -0.2]
+  DOCK-OUT: [-5.6, -2.0]          # ... and rejoins it here
+  SW: [-5.6, -3.0]
+  OUT-1: [-4.0, -3.0]             # outbound doors (south)
+  B1: [-2.0, -3.0]
+  OUT-2: [0.0, -3.0]
+  B2: [2.0, -3.0]
+  OUT-3: [4.0, -3.0]
+  SE: [5.6, -3.0]
+  E: [5.6, 0.0]
+  SORT-1: [-2.0, 1.0]             # sorting stations on the cross aisles
+  SORT-2: [-2.0, -1.0]
+  SORT-3: [2.0, 1.0]
+  SORT-4: [2.0, -1.0]
+  PAD-1: [-6.4, 1.0]
+  PAD-2: [-6.4, 0.0]
+  PAD-3: [-6.4, -1.0]
+  DOCK-HOLD: [-6.4, -1.7]
+
+loop: [NE, IN-1, T2, IN-2, T1, IN-3, NW, DOCK-IN, W, DOCK-OUT, SW, OUT-1, B1, OUT-2, B2,
+       OUT-3, SE, E]
+aisles:
+  - [T1, SORT-1, SORT-2, B1]
+  - [T2, SORT-3, SORT-4, B2]
+dock: [DOCK-IN, PAD-1, PAD-2, PAD-3, DOCK-HOLD, DOCK-OUT]
+dock_hold: DOCK-HOLD
+pads: [PAD-3, PAD-2, PAD-1]
+stations: [IN-1, IN-2, IN-3, SORT-1, SORT-2, SORT-3, SORT-4, OUT-1, OUT-2, OUT-3]
+
+flows:
+  - {cargo: inbound pallet, from: [IN-1, IN-2, IN-3], to: [SORT-1, SORT-2, SORT-3, SORT-4],
+     weight: 4}
+  - {cargo: sorted pallet, from: [SORT-1, SORT-2, SORT-3, SORT-4], to: [OUT-1, OUT-2, OUT-3],
+     weight: 4}
+  - {cargo: cross-dock pallet, from: [IN-1, IN-2, IN-3], to: [OUT-1, OUT-2, OUT-3], weight: 2}
+
+keep_out:                         # sort tables, staging lanes by the doors, dock frame
+  - [-4.4, -3.0, -1.6, 1.6]
+  - [-0.8, 0.8, -1.6, 1.6]
+  - [3.0, 4.4, -1.6, 1.6]
+  - [-7.0, 7.0, 3.75, 5.0]
+  - [-7.0, 7.0, -5.0, -3.75]
+  - [-6.95, -6.85, -1.6, 1.4]
+
+scenery:
+  blocks:
+    - [-4.4, -3.0, -1.6, 1.6, 0.85, bench]       # sort tables
+    - [-0.8, 0.8, -1.6, 1.6, 0.85, bench]
+    - [3.0, 4.4, -1.6, 1.6, 0.85, bench]
+    - [3.5, 4.5, 3.9, 4.8, 0.5, wood]            # pallets staged at the doors
+    - [-0.5, 0.5, 3.9, 4.8, 0.5, wood]
+    - [-4.5, -3.5, 3.9, 4.8, 0.5, wood]
+    - [3.5, 4.5, -4.8, -3.9, 0.5, wood]
+    - [-0.5, 0.5, -4.8, -3.9, 0.5, wood]
+    - [-4.5, -3.5, -4.8, -3.9, 0.5, wood]
+  doors:
+    - [4.0, n]
+    - [0.0, n]
+    - [-4.0, n]
+    - [4.0, s]
+    - [0.0, s]
+    - [-4.0, s]

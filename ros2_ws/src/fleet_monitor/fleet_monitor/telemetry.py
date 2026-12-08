@@ -8,6 +8,7 @@ Prometheus scrapes http://<host>:8000/metrics:
                                    last pose on the floor (from /fleet/pose, updated at 2 Hz)
     fault_events_total{fault,zone} faults raised since the monitor started, by where the robot
                                    was (fleet_sim.factory_map.zone)
+    fleet_layout_info{layout}      1 for the warehouse layout the fleet is running on
 
 MQTT gets one retained JSON message per robot on fleet/<robot_id>/state every second, and
 every health change on fleet/events.
@@ -71,7 +72,7 @@ def event_message(event, now, zone=None):
 class MetricsExporter:
     """Prometheus gauges and a counter, served over HTTP on `port`."""
 
-    def __init__(self, port=None, zones=("UNKNOWN",)):
+    def __init__(self, port=None, zones=("UNKNOWN",), layout=""):
         from prometheus_client import CollectorRegistry, Counter, Gauge, start_http_server
         self.registry = CollectorRegistry()
         self.fleet = Gauge("fleet_robots", "Robots in each health state", ["state"],
@@ -86,6 +87,9 @@ class MetricsExporter:
                        registry=self.registry)
         self.yaw = Gauge("robot_yaw_rad", "Robot heading, anticlockwise from +x (rad)", ["robot"],
                          registry=self.registry)
+        if layout:                        # the floor map draws this layout
+            Gauge("fleet_layout_info", "The warehouse layout the fleet runs on", ["layout"],
+                  registry=self.registry).labels(layout=layout).set(1)
         self.faults = Counter("fault_events", "Faults raised since the monitor started",
                               ["fault", "zone"], registry=self.registry)
         # Show zeros from the start, so increase() sees the first fault in every zone.

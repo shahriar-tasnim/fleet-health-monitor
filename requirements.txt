@@ -14,6 +14,7 @@ numpy==1.26.4            # same version as Ubuntu 24.04's python3-numpy, so ROS 
 # --- Telemetry (Week 3) ---
 prometheus-client==0.26.0  # /metrics endpoint on port 8000
 paho-mqtt==2.2.0           # MQTT publisher (v2 callback API)
+# PyYAML (warehouse layout files) comes with ROS: python3-yaml from apt
 
 # --- Testing and quality (Week 1+) ---
 pytest==9.2.0
