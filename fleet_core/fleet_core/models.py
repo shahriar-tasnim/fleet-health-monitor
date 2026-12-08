@@ -17,6 +17,8 @@ class FaultType(str, Enum):
     MOTOR_STALL = "MOTOR_STALL"
     LOW_BATTERY = "LOW_BATTERY"
     ESTOP = "ESTOP"
+    NO_PROGRESS = "NO_PROGRESS"     # has somewhere to go, but is not getting any closer
+    JAM = "JAM"                     # other robots are queued behind it and it is not moving
 
 
 # Faults that latch: they stay until an operator clears them.
@@ -33,3 +35,6 @@ class Heartbeat:
     motion_commanded: bool
     encoder_ticks: int
     estop: bool = False
+    # Traffic (optional; robots without jobs leave the defaults):
+    route_remaining_m: float = -1.0     # drive left to its destination; negative = none
+    blocked_by: str = ""                # the robot it is waiting for, if it is waiting

@@ -73,7 +73,18 @@ def test_map_frames_and_series_line_up():
     refs = {t["refId"] for t in panel["targets"]}
     assert {r for f in gen.FRAMES for r in f.removeprefix("merge-").split("-")} == refs
     frames = [s["frame"]["matcher"]["options"] for s in panel["options"]["series"]]
-    assert sorted(frames) == list(range(len(gen.FRAMES)))
+    assert set(frames) == set(range(len(gen.FRAMES)))     # every frame drawn
+
+
+def test_floor_map_rings_robots_that_wait_for_another_robot():
+    panel = load("floor_map.json")["panels"][0]
+    ring = next(s for s in panel["options"]["series"] if s["name"]["fixed"] == "blocked")
+    robots = next(s for s in panel["options"]["series"] if s["name"]["fixed"] == "robots")
+    assert ring["frame"] == robots["frame"]               # same rows: never a missing frame
+    assert any("robot_blocked_s" in t.get("expr", "") for t in panel["targets"])
+    looks = {o["matcher"]["options"]: o["properties"] for o in panel["fieldConfig"]["overrides"]}
+    props = {p["id"]: p["value"] for p in looks["y_blocked"]}
+    assert props["custom.fillOpacity"] == 0                # hollow: a ring round the dot
 
 
 def test_dashboards_link_to_each_other():

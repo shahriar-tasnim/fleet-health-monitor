@@ -62,6 +62,9 @@ def make_nodes(context):
         package="fleet_monitor", executable="monitor_node", name="fleet_monitor",
         parameters=[{"expected_robots": robot_ids, "layout": layout if world == "factory" else "",
                      "metrics_port": int(LaunchConfiguration("metrics_port").perform(context)),
+                     "no_progress_s": float(LaunchConfiguration("no_progress_s").perform(context)),
+                     "jam_s": float(LaunchConfiguration("jam_s").perform(context)),
+                     "jam_fault_s": float(LaunchConfiguration("jam_fault_s").perform(context)),
                      **mqtt}],
         output="screen",
     )]
@@ -164,5 +167,13 @@ def generate_launch_description():
                               description="desktop notifications for alerts"),
         DeclareLaunchArgument("escalate_after_s", default_value="300",
                               description="resend an unacknowledged critical alert after"),
+        DeclareLaunchArgument("no_progress_s", default_value="20",
+                              description="NO_PROGRESS: a robot with somewhere to go that "
+                                          "gets no closer for this long"),
+        DeclareLaunchArgument("jam_s", default_value="15",
+                              description="JAM: 2+ robots stuck this long behind a stopped one"),
+        DeclareLaunchArgument("jam_fault_s", default_value="60",
+                              description="a jam this long faults its robot for an operator "
+                                          "(0 = never)"),
         OpaqueFunction(function=make_nodes),
     ])

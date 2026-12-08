@@ -52,3 +52,16 @@ def estop_pressed(health: RobotHealth) -> bool:
     """True when the robot reports its E-stop is pressed."""
     hb = health.last_heartbeat
     return hb is not None and hb.estop
+
+
+def no_progress(health: RobotHealth, window_s: float = 20.0) -> bool:
+    """True when it has had somewhere to drive for window_s seconds without getting closer.
+
+    Catches robots that are healthy but stuck: waiting for ever, or driving the wrong way,
+    even with no motor command (so the stall detector cannot see it). A robot already
+    E-stopped or FAULTED is not reported again.
+    """
+    hb = health.last_heartbeat
+    if hb is None or health.progress_since is None or hb.estop or health.latched_faults:
+        return False
+    return (health.last_rx_time - health.progress_since) >= window_s

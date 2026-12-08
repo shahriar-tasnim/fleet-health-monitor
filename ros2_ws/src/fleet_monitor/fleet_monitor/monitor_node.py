@@ -34,6 +34,10 @@ class MonitorNode(Node):
             stall_s=self.declare_parameter("stall_s", 2.0).value,
             low_battery_pct=self.declare_parameter("low_battery_pct", 20.0).value,
             battery_clear_pct=self.declare_parameter("battery_clear_pct", 25.0).value,
+            no_progress_s=self.declare_parameter("no_progress_s", 20.0).value,
+            jam_s=self.declare_parameter("jam_s", 15.0).value,
+            jam_queue=self.declare_parameter("jam_queue", 2).value,
+            jam_fault_s=self.declare_parameter("jam_fault_s", 60.0).value,
         )
         for robot_id in self.declare_parameter("expected_robots", [""]).value:
             if robot_id:
@@ -116,8 +120,14 @@ class MonitorNode(Node):
     def publish_event(self, event):
         fault = event.fault.value if event.fault else "-"
         zone = self.zone(event.robot_id)
+        jam = self.monitor.jams.get(event.robot_id)
+        queued = ""
+        if event.fault is not None and event.fault.value == "JAM" and jam is not None:
+            queued = (", deadlock with " if jam.deadlock else ", queued behind it: ") \
+                + " ".join(jam.queued)
         self.get_logger().info(f"{event.robot_id}: {event.old_state.value} -> "
-                               f"{event.new_state.value} ({fault} {event.detail}) at {zone}")
+                               f"{event.new_state.value} ({fault} {event.detail}) at {zone}"
+                               f"{queued}")
         self.event_pub.publish(event_to_msg(event, zone))
         if self.metrics is not None:
             self.metrics.count_event(event, zone)

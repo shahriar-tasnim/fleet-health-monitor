@@ -8,8 +8,11 @@ from heartbeats alone:
     MOTOR_STALL        wheels jam: the robot keeps commanding motion but does not move
     LOW_BATTERY        the battery suddenly drops to 15 % (turning it off restores it)
     ESTOP              someone hits the E-stop: the robot stops and reports it
+    OBSTACLE           something dropped right in front of it: it waits, nothing is broken,
+                       and the robots behind it queue up (a traffic jam for the monitor)
 """
-KNOWN = ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP")
+KNOWN = ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP", "OBSTACLE")
+OBSTACLE_RANGE_M = 0.2      # what the rangefinder sees with the obstacle in front
 LOW_BATTERY_PCT = 15.0
 
 
@@ -35,6 +38,10 @@ class FaultInjector:
     def silent(self):
         """Publish nothing: no heartbeat, pose or job status."""
         return "HEARTBEAT_TIMEOUT" in self.active
+
+    @property
+    def obstacle(self):
+        return "OBSTACLE" in self.active
 
     @property
     def estop(self):

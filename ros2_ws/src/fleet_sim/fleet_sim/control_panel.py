@@ -32,8 +32,8 @@ from fleet_sim import factory_map as fm
 from fleet_sim.faults import KNOWN
 from fleet_sim.layout_switch import ACTIVE_TOPIC, SET_TOPIC
 
-TEST_FAULTS = ["MOTOR_STALL", "SENSOR_FREEZE", "LOW_BATTERY", "HEARTBEAT_TIMEOUT"]
-LATCHING = ("MOTOR_STALL", "ESTOP")
+TEST_FAULTS = ["MOTOR_STALL", "SENSOR_FREEZE", "LOW_BATTERY", "HEARTBEAT_TIMEOUT", "OBSTACLE"]
+LATCHING = ("MOTOR_STALL", "ESTOP", "JAM")
 
 
 def robot_rows(health, jobs, injected):
@@ -314,7 +314,7 @@ PAGE = """<!DOCTYPE html>
 <div id="msg">Buttons act on the live fleet.</div>
 <script>
 const LABEL = {MOTOR_STALL: "Stall", SENSOR_FREEZE: "Freeze", LOW_BATTERY: "Low batt",
-               HEARTBEAT_TIMEOUT: "Radio loss"};
+               HEARTBEAT_TIMEOUT: "Radio loss", OBSTACLE: "Obstacle"};
 let busy = false;
 async function act(robot, action, fault) {
   busy = true;

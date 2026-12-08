@@ -89,3 +89,30 @@ def test_faults_are_counted_by_zone():
     text = exporter.text()
     assert 'fault_events_total{fault="ESTOP",zone="PACK-2"} 1.0' in text
     assert 'fault_events_total{fault="ESTOP",zone="UNKNOWN"} 0.0' in text
+
+
+def test_jams_and_waiting_time_are_exported():
+    pytest.importorskip("prometheus_client")
+    from fleet_core.monitor import HealthEvent
+
+    from fleet_core import HealthState
+    exporter = telemetry.MetricsExporter(port=None, zones=["CNC-2", "UNKNOWN"])
+    assert 'jam_events_total{zone="CNC-2"} 0.0' in exporter.text()
+    jam = HealthEvent(5.0, "r3", HealthState.HEALTHY, HealthState.DEGRADED, FaultType.JAM,
+                      "raised")
+    exporter.count_event(jam, zone="CNC-2")
+    for blocked in (2.0, 4.5, 0.0, 1.0):                 # one wait of 4.5 s, then a new one
+        exporter.update([{"robot": "r5", "state": "HEALTHY", "battery_pct": 50.0,
+                          "blocked_s": blocked}])
+    text = exporter.text()
+    assert 'jam_events_total{zone="CNC-2"} 1.0' in text
+    assert 'fault_events_total{fault="JAM",zone="CNC-2"} 1.0' in text
+    assert 'robot_blocked_s{robot="r5"} 1.0' in text
+    assert 'robot_blocked_seconds_total{robot="r5"} 5.5' in text
+
+
+def test_rows_say_how_long_a_robot_has_been_waiting():
+    mon = FleetMonitor()
+    for t, who in ((0.0, ""), (1.0, "r2"), (4.0, "r2")):
+        mon.ingest(Heartbeat("r1", t, 80.0, t, False, 0, False, 5.0, who), now=t)
+    assert telemetry.fleet_rows(mon)[0]["blocked_s"] == 3.0

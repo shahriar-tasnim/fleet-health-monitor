@@ -24,6 +24,8 @@ def heartbeat_from_msg(msg: Heartbeat) -> fleet_core.Heartbeat:
         motion_commanded=bool(msg.motion_commanded),
         encoder_ticks=int(msg.encoder_ticks),
         estop=bool(msg.estop),
+        route_remaining_m=float(msg.route_remaining_m),
+        blocked_by=msg.blocked_by,
     )
 
 

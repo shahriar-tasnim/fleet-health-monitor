@@ -75,6 +75,16 @@ def gap_ahead(x, y, yaw, others, half_width=0.55, look_m=2.0):
     return best
 
 
+def nearest_ahead(x, y, yaw, peers, half_width=0.55, look_m=2.0):
+    """(robot_id, gap) of the nearest robot in our path (see gap_ahead), or ("", -1)."""
+    best = ("", -1.0)
+    for rid, xy in peers.items():
+        gap = gap_ahead(x, y, yaw, [xy], half_width, look_m)
+        if gap > 0 and (best[1] < 0 or gap < best[1]):
+            best = (rid, gap)
+    return best
+
+
 def nearest(*ranges):
     """Smallest positive distance, or -1 if none (-1 means "nothing seen")."""
     seen = [r for r in ranges if r > 0]
