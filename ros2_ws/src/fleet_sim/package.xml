@@ -11,6 +11,7 @@
   <exec_depend>fleet_interfaces</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <!-- mujoco comes from pip in the venv, not from apt, so it is not listed here -->
 
   <test_depend>python3-pytest</test_depend>

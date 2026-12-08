@@ -18,18 +18,11 @@ from fleet_core import FaultType, FleetMonitor
 from fleet_monitor import telemetry
 from fleet_monitor.convert import event_to_msg, heartbeat_from_msg, summary_to_msg
 
-try:                                    # the factory floor plan, for "where did it break"
-    from fleet_sim.factory_map import UNKNOWN as NO_ZONE
-    from fleet_sim.factory_map import zone as zone_of
-    from fleet_sim.factory_map import zones as all_zones
+try:                                    # the warehouse floor plan, for "where did it break"
+    from fleet_sim import factory_map
 except ImportError:                     # monitor installed without the simulator
-    NO_ZONE = "UNKNOWN"
-
-    def zone_of(x, y):
-        return NO_ZONE
-
-    def all_zones():
-        return [NO_ZONE]
+    factory_map = None
+NO_ZONE = "UNKNOWN"
 
 
 class MonitorNode(Node):
@@ -59,16 +52,23 @@ class MonitorNode(Node):
         self.create_service(ClearFault, "/fleet/clear_fault", self.on_clear_fault)
         self.create_timer(0.1, self.evaluate)            # 10 Hz
         self.create_timer(1.0, self.publish_summary)     # 1 Hz
+        # layout: the warehouse floor plan the fleet runs on, for fault zones and the floor map.
+        # Empty = no zones (e.g. the plain arena).
+        self.layout, self.plan = self.declare_parameter("layout", "").value, None
+        if self.layout and factory_map is not None:
+            factory_map.use(self.layout)
+            self.plan = factory_map.layout()
         self.metrics = self.start_metrics(self.declare_parameter("metrics_port", 8000).value)
         self.mqtt = self.start_mqtt(self.declare_parameter("mqtt_host", "localhost").value,
                                     self.declare_parameter("mqtt_port", 1883).value)
-        self.get_logger().info("fleet monitor up")
+        self.get_logger().info(f"fleet monitor up, layout {self.layout or '-'}")
 
     def start_metrics(self, port):
         if not port:
             return None
         try:
-            exporter = telemetry.MetricsExporter(port, zones=all_zones())
+            zones = factory_map.zones(self.plan) if self.plan else [NO_ZONE]
+            exporter = telemetry.MetricsExporter(port, zones=zones, layout=self.layout)
         except (ImportError, OSError) as e:          # library missing or port taken
             self.get_logger().warning(f"Prometheus metrics off: {e}")
             return None
@@ -105,7 +105,9 @@ class MonitorNode(Node):
     def zone(self, robot_id):
         """The zone the robot was last seen in (its last pose), or UNKNOWN."""
         pose = self.poses.get(robot_id)
-        return NO_ZONE if pose is None else zone_of(pose[0], pose[1])
+        if pose is None or self.plan is None:
+            return NO_ZONE
+        return factory_map.zone(pose[0], pose[1], self.plan)
 
     def evaluate(self):
         for event in self.monitor.evaluate(now=self.now()):
@@ -154,6 +156,10 @@ def main():
         rclpy.spin(MonitorNode())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        if rclpy.ok():
+            raise
+        # Ctrl-C landed inside rclpy's wait or take: shutting down, not a crash.
     finally:
         rclpy.try_shutdown()
 

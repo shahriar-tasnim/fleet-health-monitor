@@ -6,26 +6,33 @@ Robots see each other (via /fleet/pose) and keep their distance, so any number c
     ros2 launch fleet_bringup fleet.launch.py robots:=10 jobs:=false  # just drive the loop
     ros2 launch fleet_bringup fleet.launch.py viewer:=true          # + one window with the fleet
     ros2 launch fleet_bringup fleet.launch.py robots:=5 world:=arena  # plain walled arena
+    ros2 launch fleet_bringup fleet.launch.py robots:=10 layout:=narrow_aisle   # another warehouse
+
+Layouts are fleet_sim/layouts/<name>.yaml (factory_loop, narrow_aisle, cross_dock). To switch
+layout while running (from the control panel or Grafana), start the fleet with
+`ros2 run fleet_sim fleet_layout robots:=10` instead: it runs this launch file and restarts it
+on the new layout when asked.
 """
 import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
+from fleet_sim import factory_map as fm
 from fleet_sim.route import loop_from
+from fleet_sim.scene import write_scene
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# The AMR loop painted on the factory floor, counter-clockwise seen from above.
-FACTORY_LOOP = [(-6.2, -2.2), (0.0, -2.2), (6.2, -2.2), (6.2, 0.0),
-                (6.2, 2.2), (0.0, 2.2), (-6.2, 2.2), (-6.2, 0.0)]
+# Generated scenes (for layouts without a hand-made one) are written here.
+SCENE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "fleet_sim", "scenes")
 
 
-def factory_route(i: int, count: int):
-    """Robot i of count drives the loop. Traffic is one-way (like real AMR lanes, so
-    nobody meets head-on), and the robots start evenly spaced round the loop."""
-    loop = loop_from(FACTORY_LOOP, i / count)
+def loop_route(i: int, count: int):
+    """Robot i of count drives the layout's loop. Traffic is one-way (like real AMR lanes,
+    so nobody meets head-on), and the robots start evenly spaced round the loop."""
+    loop = loop_from([point for _, point in fm.LANE], i / count)
     return [c for point in loop for c in point]          # flatten for the ROS parameter
 
 
@@ -34,12 +41,23 @@ def make_nodes(context):
     viewer = LaunchConfiguration("viewer").perform(context).lower() == "true"
     world = LaunchConfiguration("world").perform(context)
     jobs = world == "factory" and LaunchConfiguration("jobs").perform(context).lower() == "true"
+    layout = LaunchConfiguration("layout").perform(context)
     models = os.path.join(get_package_share_directory("fleet_sim"), "models")
     robot_ids = [f"r{i}" for i in range(1, count + 1)]
+    mqtt_host = LaunchConfiguration("mqtt_host").perform(context)
+    mqtt = {"mqtt_host": "" if mqtt_host.lower() in ("", "off") else mqtt_host,
+            "mqtt_port": int(LaunchConfiguration("mqtt_port").perform(context))}
+    if world == "factory":
+        fm.use(layout)                                   # checks the layout file, too
+        world_xml, robot_xml = write_scene(layout, models, SCENE_DIR)
+    else:
+        world_xml, robot_xml = os.path.join(models, "fleet_arena.xml"), None
 
     nodes = [Node(
         package="fleet_monitor", executable="monitor_node", name="fleet_monitor",
-        parameters=[{"expected_robots": robot_ids}],
+        parameters=[{"expected_robots": robot_ids, "layout": layout if world == "factory" else "",
+                     "metrics_port": int(LaunchConfiguration("metrics_port").perform(context)),
+                     **mqtt}],
         output="screen",
     )]
     for i, robot_id in enumerate(robot_ids):
@@ -52,11 +70,9 @@ def make_nodes(context):
             "peers": count - 1,
         }
         if jobs:
-            params["model"] = os.path.join(models, "factory_robot.xml")
-            params.update(jobs=True, start_fraction=i / count)
+            params.update(model=robot_xml, layout=layout, jobs=True, start_fraction=i / count)
         elif world == "factory":
-            params["model"] = os.path.join(models, "factory_robot.xml")
-            params["route"] = factory_route(i, count)
+            params.update(model=robot_xml, layout=layout, route=loop_route(i, count))
         else:
             # Plain arena: start spread around a 1.5 m circle and bounce off the walls.
             angle = 2 * math.pi * i / count
@@ -70,18 +86,20 @@ def make_nodes(context):
     if jobs:
         # The fleet manager: makes orders, assigns them, sends robots to charge.
         nodes.append(Node(package="fleet_sim", executable="dispatcher", name="fleet_dispatcher",
-                          output="screen"))
+                          parameters=[{"layout": layout}], output="screen"))
     if LaunchConfiguration("control").perform(context).lower() == "true":
         # Operator buttons (E-stop, reset, test faults) at http://localhost:8001,
         # also shown inside the Grafana dashboard.
         nodes.append(Node(package="fleet_sim", executable="control_panel", name="fleet_control",
+                          parameters=[{"layout": layout if world == "factory" else "",
+                                       "port": int(LaunchConfiguration("control_port")
+                                                   .perform(context)), **mqtt}],
                           output="screen"))
     if viewer:
         # One window with the whole fleet; ring colour = health state.
         nodes.append(Node(
             package="fleet_sim", executable="fleet_viewer", name="fleet_viewer",
-            parameters=[{"robots": robot_ids,
-                         "world": "factory.xml" if world == "factory" else "fleet_arena.xml"}],
+            parameters=[{"robots": robot_ids, "world": world_xml}],
             output="screen",
         ))
     return nodes
@@ -97,6 +115,16 @@ def generate_launch_description():
         DeclareLaunchArgument("jobs", default_value="true",
                               description="factory only: robots carry parts between stations"),
         DeclareLaunchArgument("world", default_value="factory",
-                              description="factory (racks, conveyor, AMR loop) or arena"),
+                              description="factory (a warehouse layout, see layout) or arena"),
+        DeclareLaunchArgument("layout", default_value=fm.DEFAULT,
+                              description="warehouse layout: " + ", ".join(fm.available())),
+        DeclareLaunchArgument("metrics_port", default_value="8000",
+                              description="monitor's Prometheus port (0 = off)"),
+        DeclareLaunchArgument("control_port", default_value="8001",
+                              description="control panel web page port"),
+        DeclareLaunchArgument("mqtt_host", default_value="localhost",
+                              description="MQTT broker for telemetry and layout switching "
+                                          "(off: no MQTT)"),
+        DeclareLaunchArgument("mqtt_port", default_value="1883", description="MQTT broker port"),
         OpaqueFunction(function=make_nodes),
     ])

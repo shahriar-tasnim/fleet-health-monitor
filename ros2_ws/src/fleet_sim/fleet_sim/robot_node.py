@@ -21,6 +21,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
+from fleet_sim import factory_map as fm
 from fleet_sim.amr import AMRSim
 from fleet_sim.faults import LOW_BATTERY_PCT, FaultInjector
 from fleet_sim.route import RouteFollower, gap_ahead, nearest, yaw_from_quat
@@ -41,6 +42,8 @@ class RobotNode(Node):
         self.robot_id = self.declare_parameter("robot_id", "r1").value
         self.drain_rate = self.declare_parameter("drain_rate", 1.0).value
         use_viewer = self.declare_parameter("viewer", False).value
+        # layout: which warehouse floor plan to drive on (fleet_sim/layouts/<name>.yaml).
+        fm.use(self.declare_parameter("layout", "").value or None)
         model = self.declare_parameter("model", os.path.join(
             get_package_share_directory("fleet_sim"), "models", "arena.xml")).value
 
@@ -96,7 +99,7 @@ class RobotNode(Node):
             self.create_subscription(FleetSummary, "/fleet/summary", self.on_summary, 10)
         self.create_timer(POSE_PERIOD_S, self.publish_pose)
         self.create_service(InjectFault, f"/{self.robot_id}/inject_fault", self.on_inject_fault)
-        self.get_logger().info(f"{self.robot_id} up, model {model}")
+        self.get_logger().info(f"{self.robot_id} up, layout {fm.ACTIVE}, model {model}")
 
     def on_peer_pose(self, msg: PoseStamped):
         """Another robot moved: put its stand-in there. Our own pose comes back too; skip it."""
@@ -237,6 +240,10 @@ def main():
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        if rclpy.ok():
+            raise
+        # Ctrl-C landed while rclpy was taking a message: shutting down, not a crash.
     finally:
         if node is not None and node.viewer is not None:
             node.viewer.close()

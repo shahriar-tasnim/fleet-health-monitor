@@ -1,19 +1,27 @@
-"""Write the "Fleet Floor Map" Grafana dashboard from the factory floor plan.
+"""Write the "Fleet Floor Map" Grafana dashboard from the warehouse layouts.
 
     python tools/make_floor_map.py          # rewrites telemetry/grafana/dashboards/floor_map.json
 
-The lane, dock and stations drawn on the map come from fleet_sim/factory_map.layout(), the same
-plan the robots drive and the monitor uses for fault zones (dashboard() takes any plan of that
-shape, so another warehouse layout can be drawn the same way), so run this again after changing it
-(a test fails if the committed dashboard is out of date).
+The lanes, dock and stations drawn on the map come from fleet_sim/factory_map.layout(), the same
+plans the robots drive and the monitor uses for fault zones, for every layout in
+fleet_sim/layouts/. Run this again after changing or adding a layout (a test fails if the
+committed dashboard is out of date).
+
+Every layout is in the dashboard, each row tagged with its layout name. A hidden variable,
+$layout, reads the active layout from the monitor (fleet_layout_info{layout=...}), and a
+filter keeps only that layout's rows, so the map follows a layout switch by itself.
 
 The map is a Grafana XY chart with five series:
-    lane, dock     grey lines through the lane and charging dock nodes (TestData CSV)
+    lanes          the one-way loop and the two-way aisles, drawn as close-set grey dots
+                   (a graph is not one line, so it is sampled every SAMPLE_M) (TestData CSV)
+    dock           the charging dock, the same way, lighter (TestData CSV)
     stations       grey squares at stations and charging pads (TestData CSV)
     trail          small dots: every robot's pose over the dashboard range (2 min), by state
     robots         big dots: every robot's latest pose, coloured by robot_state
 """
+import itertools
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -29,8 +37,15 @@ PROM = {"type": "prometheus", "uid": "prometheus"}
 TESTDATA = {"type": "grafana-testdata-datasource", "uid": "testdata"}
 # refIds of the frames the map panel ends up with, in order (merged frames are named merge-...).
 FRAMES = ["merge-G-H-I", "merge-D-E-F", "A", "B", "C"]
-HALL_X = (-7.0, 7.0)          # inside faces of the walls, metres
-HALL_Y = (-5.0, 5.0)
+LAYOUTS = fm.available()
+SAMPLE_M = 0.08               # spacing of the dots that draw a lane
+# Axes: the walls of the largest hall (inside faces, metres).
+_HALLS = [fm.load(n)["hall"] for n in LAYOUTS]
+HALL_X = (min(h[0] for h in _HALLS), max(h[1] for h in _HALLS))
+HALL_Y = (min(h[2] for h in _HALLS), max(h[3] for h in _HALLS))
+# The active layout, from the monitor; with no monitor (no metric yet) the default layout.
+LAYOUT_QUERY = (f'query_result(fleet_layout_info or label_replace(absent(fleet_layout_info), '
+                f'"layout", "{fm.DEFAULT}", "", ""))')
 
 # Same colours as the "Health state per robot" timeline on Fleet Health.
 STATES = [("UNKNOWN", "blue"), ("HEALTHY", "green"), ("DEGRADED", "orange"),
@@ -44,14 +59,40 @@ def state_mappings():
             for code, (text, color) in enumerate(STATES)]
 
 
-def csv(points):
-    """TestData CSV with x, y and a name per point."""
-    return "x,y,name\n" + "\n".join(f"{x},{y},{name}" for name, (x, y) in points)
+def sample(polyline):
+    """Points every SAMPLE_M along a polyline [(x, y), ...], ends included."""
+    out = [polyline[0]]
+    for (ax, ay), (bx, by) in itertools.pairwise(polyline):
+        steps = max(1, math.ceil(math.dist((ax, ay), (bx, by)) / SAMPLE_M))
+        out += [(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps)
+                for k in range(1, steps + 1)]
+    return out
 
 
-def csv_target(ref, points, alias):
+def lane_points(plan):
+    loop = [p for _, p in plan["lane"]]
+    lines = [loop + loop[:1]] + [[p for _, p in a] for a in plan["aisles"]]
+    return [("", p) for line in lines for p in sample(line)]
+
+
+def dock_points(plan):
+    return [("", p) for p in sample([p for _, p in plan["dock"]])]
+
+
+def csv(rows):
+    """TestData CSV: x, y, a name and the layout per point. rows: [(layout, name, (x, y))]."""
+    return "x,y,name,layout\n" + "\n".join(
+        f"{x:.2f},{y:.2f},{name},{layout}" for layout, name, (x, y) in rows)
+
+
+def csv_target(ref, points_of):
+    """One CSV frame with the points_of(plan) of every layout, tagged with the layout name.
+
+    No alias: a named frame gets field display names like "lanes layout", and the layout
+    filter matches on display name."""
+    rows = [(n, name, p) for n in LAYOUTS for name, p in points_of(fm.layout(n))]
     return {"refId": ref, "datasource": TESTDATA, "scenarioId": "csv_content",
-            "csvContent": csv(points), "alias": alias}
+            "csvContent": csv(rows)}
 
 
 def prom_target(ref, expr, instant):
@@ -88,13 +129,22 @@ def merge(refs):
             "filter": {"id": "byRefId", "options": f"/^({'|'.join(refs)})$/"}}
 
 
-def map_panel(plan):
+def only_active_layout():
+    """Keep only the active layout's rows of the CSV frames."""
+    return {"id": "filterByValue",
+            "filter": {"id": "byRefId", "options": "/^(A|B|C)$/"},
+            "options": {"type": "include", "match": "any", "filters": [
+                {"fieldName": "layout",
+                 "config": {"id": "equal", "options": {"value": "$layout"}}}]}}
+
+
+def map_panel():
     # Frames after the transformations, in the order Grafana 13.2 puts them: robots (G+H+I),
-    # trail (D+E+F), lane, dock, stations. The dashboard test pins this order.
+    # trail (D+E+F), lanes, dock, stations. The dashboard test pins this order.
     targets = [
-        csv_target("A", plan["lane"] + plan["lane"][:1], "lane"),   # closed loop
-        csv_target("B", plan["dock"], "dock"),
-        csv_target("C", plan["stops"], "stations"),
+        csv_target("A", lane_points),
+        csv_target("B", dock_points),
+        csv_target("C", lambda plan: plan["stops"]),
         prom_target("D", "robot_x_m", instant=False),
         prom_target("E", "robot_y_m", instant=False),
         prom_target("F", "robot_state", instant=False),
@@ -112,15 +162,16 @@ def map_panel(plan):
         # Without pluginVersion Grafana treats the options as the pre-11.1 XY chart and
         # "migrates" them away (the panel then says No data).
         "pluginVersion": "13.2.7",
-        "title": "Floor map (dots: robots now, trails: last 2 min)",
+        "title": "Floor map: $layout (dots: robots now, trails: last 2 min)",
         "datasource": {"type": "datasource", "uid": "-- Mixed --"},
         "gridPos": {"h": 19, "w": 17, "x": 0, "y": 0},
         "targets": targets,
-        "transformations": [merge(["D", "E", "F"]), merge(["G", "H", "I"]), rename()],
+        "transformations": [only_active_layout(), merge(["D", "E", "F"]),
+                            merge(["G", "H", "I"]), rename()],
         "options": {
             "mapping": "manual",
             "series": [
-                series("lane", FRAMES.index("A"), "x", "y"),
+                series("lanes", FRAMES.index("A"), "x", "y"),
                 series("dock", FRAMES.index("B"), "x", "y"),
                 series("stations", FRAMES.index("C"), "x", "y"),
                 series("trail", FRAMES.index("merge-D-E-F"), "x", "y", color="state"),
@@ -141,16 +192,15 @@ def map_panel(plan):
 def series_looks():
     """Per-series drawing style, keyed on the y field of each series."""
     return [
-        # The lane and dock are lines; the stations are squares on them.
+        # The lanes and dock are close-set dots (they read as lines); the stations are squares.
         {"matcher": {"id": "byFrameRefID", "options": "A"},
-         "properties": [{"id": "custom.show", "value": "lines"},
-                        {"id": "custom.lineWidth", "value": 8},
+         "properties": [{"id": "custom.pointSize.fixed", "value": 7},
+                        {"id": "custom.fillOpacity", "value": 100},
                         {"id": "color", "value": {"mode": "fixed", "fixedColor": "#4a4d55"}}]},
         {"matcher": {"id": "byFrameRefID", "options": "B"},
-         "properties": [{"id": "custom.show", "value": "lines"},
-                        {"id": "custom.lineWidth", "value": 4},
-                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#4a4d55"}},
-                        {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}]},
+         "properties": [{"id": "custom.pointSize.fixed", "value": 4},
+                        {"id": "custom.fillOpacity", "value": 100},
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#6e717b"}}]},
         {"matcher": {"id": "byFrameRefID", "options": "C"},
          "properties": [{"id": "custom.pointShape", "value": "square"},
                         {"id": "custom.pointSize.fixed", "value": 12},
@@ -199,16 +249,28 @@ def legend_panel():
         "id": 3, "type": "text", "title": "Key",
         "gridPos": {"h": 8, "w": 7, "x": 17, "y": 11},
         "options": {"mode": "html", "content": (
-            f'<div style="line-height:1.7">{rows}<p style="margin-top:8px">Grey line: the '
-            'one-way AMR lane (counter-clockwise); dashed: the charging dock; squares: '
-            'stations and pads. Hover a dot for the robot.</p>'
+            f'<div style="line-height:1.7">{rows}<p style="margin-top:8px">Thick grey: the '
+            'one-way AMR loop (counter-clockwise) and the two-way aisles across it; thin: the '
+            'charging dock; squares: stations and pads. The map shows the active warehouse '
+            'layout (change it in the Fleet Health control panel). Hover a dot for the '
+            'robot.</p>'
             f'<p><a href="/d/{HEALTH_UID}">Back to Fleet Health</a></p></div>')},
     }
 
 
-def dashboard(plan=None):
-    """The dashboard for a floor plan (default: today's factory, factory_map.layout())."""
-    plan = fm.layout() if plan is None else plan
+def layout_variable():
+    """$layout: the active layout's name, read from the monitor's fleet_layout_info."""
+    return {"name": "layout", "label": "Layout", "type": "query", "hide": 2,
+            "datasource": PROM, "definition": LAYOUT_QUERY,
+            "query": {"query": LAYOUT_QUERY, "qryType": 3,
+                      "refId": "PrometheusVariableQueryEditor-VariableQuery"},
+            "regex": '/layout="([^"]+)"/', "refresh": 2, "sort": 0,
+            "includeAll": False, "multi": False, "options": [],
+            "current": {"text": fm.DEFAULT, "value": fm.DEFAULT}}
+
+
+def dashboard():
+    """The floor map dashboard, with every layout in fleet_sim/layouts/."""
     return {
         "uid": UID, "title": "Fleet Floor Map", "tags": ["fleet"],
         "timezone": "browser", "refresh": "1s",
@@ -217,7 +279,8 @@ def dashboard(plan=None):
         "schemaVersion": 39, "version": 1, "editable": True,
         "links": [{"title": "Fleet Health", "type": "link", "url": f"/d/{HEALTH_UID}",
                    "icon": "dashboard", "tooltip": "State tiles, control panel, battery"}],
-        "panels": [map_panel(plan), faults_panel(), legend_panel()],
+        "templating": {"list": [layout_variable()]},
+        "panels": [map_panel(), faults_panel(), legend_panel()],
     }
 
 

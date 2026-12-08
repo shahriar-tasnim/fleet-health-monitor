@@ -12,6 +12,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
         ("share/" + package_name + "/models", glob("models/*.xml")),
+        ("share/" + package_name + "/layouts", glob("layouts/*.yaml")),
     ],
     install_requires=["setuptools"],
     tests_require=["pytest"],
@@ -28,6 +29,7 @@ setup(
             "dispatcher = fleet_sim.dispatcher_node:main",
             "inject_fault = fleet_sim.inject_fault:main",
             "control_panel = fleet_sim.control_panel:main",
+            "fleet_layout = fleet_sim.layout_switch:main",
         ],
     },
 )

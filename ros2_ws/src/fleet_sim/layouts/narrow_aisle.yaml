@@ -1,0 +1,91 @@
+# A narrow-aisle warehouse: five rack rows with four two-way picking aisles between them.
+# Robots drive the one-way loop round the racks and turn into an aisle to pick; in an aisle
+# they keep left, so two robots can pass each other. Goods come in at the north (RECV),
+# are picked from the aisles, packed on the south side and shipped from the south-east.
+name: narrow_aisle
+title: Narrow aisle
+hall: [-7.0, 7.0, -5.0, 5.0]
+
+nodes:
+  SW: [-6.2, -2.2]
+  DOCK-OUT: [-4.8, -2.2]
+  B1: [-3.6, -2.2]                # bottom ends of aisles 1-4
+  PACK-1: [-2.4, -2.2]
+  B2: [-1.2, -2.2]
+  PACK-2: [0.0, -2.2]
+  B3: [1.2, -2.2]
+  PACK-3: [2.4, -2.2]
+  B4: [3.6, -2.2]
+  SHIP: [5.0, -2.2]
+  SE: [6.2, -2.2]
+  E: [6.2, 0.0]
+  NE: [6.2, 2.2]
+  RECV-1: [5.0, 2.2]              # receiving: goods in from the north doors
+  T4: [3.6, 2.2]                  # top ends of aisles 4-1
+  T3: [1.2, 2.2]
+  T2: [-1.2, 2.2]
+  T1: [-3.6, 2.2]
+  RECV-2: [-5.0, 2.2]
+  NW: [-6.2, 2.2]
+  W: [-6.2, 0.0]
+  A1-N: [-3.6, 0.8]               # pick faces: aisle 1 north and south, ...
+  A1-S: [-3.6, -0.8]
+  A2-N: [-1.2, 0.8]
+  A2-S: [-1.2, -0.8]
+  A3-N: [1.2, 0.8]
+  A3-S: [1.2, -0.8]
+  A4-N: [3.6, 0.8]
+  A4-S: [3.6, -0.8]
+  PAD-1: [-6.2, -3.1]
+  PAD-2: [-6.2, -4.0]
+  DOCK-SW: [-6.2, -4.6]
+  PAD-3: [-5.3, -4.6]
+  DOCK-SE: [-4.8, -4.6]
+  DOCK-HOLD: [-4.8, -3.2]
+
+loop: [SW, DOCK-OUT, B1, PACK-1, B2, PACK-2, B3, PACK-3, B4, SHIP, SE, E, NE, RECV-1, T4, T3,
+       T2, T1, RECV-2, NW, W]
+aisles:                           # two-way: robots keep left
+  - [T1, A1-N, A1-S, B1]
+  - [T2, A2-N, A2-S, B2]
+  - [T3, A3-N, A3-S, B3]
+  - [T4, A4-N, A4-S, B4]
+dock: [SW, PAD-1, PAD-2, DOCK-SW, PAD-3, DOCK-SE, DOCK-HOLD, DOCK-OUT]
+dock_hold: DOCK-HOLD
+pads: [PAD-3, PAD-2, PAD-1]
+stations: [RECV-1, RECV-2, A1-N, A1-S, A2-N, A2-S, A3-N, A3-S, A4-N, A4-S, PACK-1, PACK-2,
+           PACK-3, SHIP]
+
+flows:
+  - {cargo: inbound pallet, from: [RECV-1, RECV-2],
+     to: [A1-N, A1-S, A2-N, A2-S, A3-N, A3-S, A4-N, A4-S], weight: 2}
+  - {cargo: picked tote, from: [A1-N, A1-S, A2-N, A2-S, A3-N, A3-S, A4-N, A4-S],
+     to: [PACK-1, PACK-2, PACK-3], weight: 4}
+  - {cargo: packed order, from: [PACK-1, PACK-2, PACK-3], to: [SHIP], weight: 2}
+
+keep_out:                         # the rack rows, the pack benches and the dock frame
+  - [-5.10, -4.50, -1.50, 1.50]
+  - [-2.85, -1.95, -1.50, 1.50]
+  - [-0.45, 0.45, -1.50, 1.50]
+  - [1.95, 2.85, -1.50, 1.50]
+  - [4.50, 5.10, -1.50, 1.50]
+  - [-6.95, -6.75, -4.60, -2.60]
+
+scenery:                          # drawn by the scene builder
+  racks:                          # [x_min, x_max, y_min, y_max], shelves with cartons
+    - [-5.10, -4.50, -1.50, 1.50]
+    - [-2.85, -1.95, -1.50, 1.50]
+    - [-0.45, 0.45, -1.50, 1.50]
+    - [1.95, 2.85, -1.50, 1.50]
+    - [4.50, 5.10, -1.50, 1.50]
+  blocks:                         # [x_min, x_max, y_min, y_max, height, material]
+    - [-3.0, -1.8, -3.6, -2.95, 0.9, bench]       # pack benches
+    - [-0.6, 0.6, -3.6, -2.95, 0.9, bench]
+    - [1.8, 3.0, -3.6, -2.95, 0.9, bench]
+    - [4.5, 5.5, -3.9, -2.95, 0.5, wood]          # outgoing pallets
+    - [4.5, 5.5, 2.95, 3.9, 0.5, wood]            # incoming pallets
+    - [-5.5, -4.5, 2.95, 3.9, 0.5, wood]
+  doors:                          # dock doors in the walls: [x, wall (n or s)]
+    - [5.0, n]
+    - [-5.0, n]
+    - [5.0, s]

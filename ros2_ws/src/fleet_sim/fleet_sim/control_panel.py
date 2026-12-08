@@ -8,6 +8,9 @@ Each row shows the robot's health, job and battery, with buttons for:
     RESET    turn off every test fault and E-stop, then clear latched faults
     test faults (stall, sensor freeze, low battery, radio loss), on and off
 
+At the top, "Warehouse layout" picks another floor plan and "Load layout" (after a confirm)
+asks the fleet_layout service over MQTT (fleet/layout/set) to restart the fleet on it.
+
 It only listens on 127.0.0.1, so only someone on this computer can press anything.
 """
 import json
@@ -21,7 +24,9 @@ from fleet_interfaces.srv import ClearFault, InjectFault
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 
+from fleet_sim import factory_map as fm
 from fleet_sim.faults import KNOWN
+from fleet_sim.layout_switch import ACTIVE_TOPIC, SET_TOPIC
 
 TEST_FAULTS = ["MOTOR_STALL", "SENSOR_FREEZE", "LOW_BATTERY", "HEARTBEAT_TIMEOUT"]
 LATCHING = ("MOTOR_STALL", "ESTOP")
@@ -61,12 +66,64 @@ class ControlPanel(Node):
     def __init__(self):
         super().__init__("fleet_control")
         self.port = self.declare_parameter("port", 8001).value
+        self.layout = self.declare_parameter("layout", "").value
+        self.layout_service = None             # latest fleet/layout/active message, if any
+        self.mqtt = self.start_mqtt(self.declare_parameter("mqtt_host", "localhost").value,
+                                    self.declare_parameter("mqtt_port", 1883).value)
         self.health, self.jobs, self.injected = {}, {}, {}
         self.lock = threading.Lock()
         self.create_subscription(FleetSummary, "/fleet/summary", self.on_summary, 10)
         self.create_subscription(TaskStatus, "/fleet/task_status", self.on_job, 50)
         self.clear_client = self.create_client(ClearFault, "/fleet/clear_fault")
         self.inject_clients = {}
+
+    # ---- warehouse layout ---------------------------------------------------------------
+    def start_mqtt(self, host, port):
+        if not host:
+            return None
+        try:
+            import paho.mqtt.client as mqtt
+        except ImportError:
+            return None
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
+                             client_id=f"fleet_control_{self.port}_{id(self)}")
+        client.on_connect = lambda c, *a: c.subscribe(ACTIVE_TOPIC, qos=1)
+        client.on_message = self.on_layout_message
+        client.connect_async(host, port)
+        client.loop_start()
+        return client
+
+    def on_layout_message(self, client, userdata, msg):
+        try:
+            state = json.loads(msg.payload)
+        except ValueError:
+            return
+        with self.lock:
+            self.layout_service = state if state.get("state") != "stopped" else None
+
+    def layout_info(self):
+        names = fm.available()
+        with self.lock:
+            service = self.layout_service
+        return {"active": self.layout, "names": names,
+                "titles": {n: fm.load(n)["title"] for n in names},
+                "service": service is not None,
+                "service_state": service.get("state") if service else "",
+                "service_layout": service.get("layout") if service else ""}
+
+    def request_layout(self, name):
+        """Ask fleet_layout to restart the fleet on `name`. Returns a message for the page."""
+        if name not in fm.available():
+            return f"unknown layout {name}"
+        if name == self.layout:
+            return f"already on {name}"
+        if self.mqtt is None or not self.mqtt.is_connected():
+            return "no MQTT broker: cannot ask for a layout switch"
+        if self.layout_info()["service"] is False:
+            return ("the fleet_layout service is not running: start the fleet with "
+                    "'ros2 run fleet_sim fleet_layout robots:=10' to switch layouts")
+        self.mqtt.publish(SET_TOPIC, json.dumps({"layout": name}), qos=1)
+        return f"switching to {name}: the fleet restarts in a few seconds"
 
     def on_summary(self, msg):
         with self.lock:
@@ -139,28 +196,36 @@ def make_handler(panel):
     class Handler(BaseHTTPRequestHandler):
         def send(self, code, body, kind="application/json"):
             data = body.encode()
-            self.send_response(code)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                          # the page was closed mid-request
 
         def do_GET(self):
             if self.path in ("/", "/index.html"):
                 self.send(200, PAGE, "text/html; charset=utf-8")
             elif self.path == "/api/state":
-                self.send(200, json.dumps({"robots": panel.rows(), "faults": TEST_FAULTS}))
+                self.send(200, json.dumps({"robots": panel.rows(), "faults": TEST_FAULTS,
+                                           "layout": panel.layout_info()}))
             else:
                 self.send(404, json.dumps({"error": "not found"}))
 
         def do_POST(self):
-            if self.path != "/api/action":
+            if self.path not in ("/api/action", "/api/layout"):
                 return self.send(404, json.dumps({"error": "not found"}))
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 body = json.loads(self.rfile.read(length) or b"{}")
-                message = panel.act(str(body["robot"]), str(body["action"]), str(body.get("fault", "")))
+                if self.path == "/api/layout":
+                    message = panel.request_layout(str(body["layout"]))
+                else:
+                    message = panel.act(str(body["robot"]), str(body["action"]),
+                                        str(body.get("fault", "")))
             except (KeyError, ValueError) as e:
                 return self.send(400, json.dumps({"error": f"bad request: {e}"}))
             panel.get_logger().info(f"operator: {message}")
@@ -192,7 +257,15 @@ PAGE = """<!DOCTYPE html>
   button.reset { border-color: #56a64b; color: #8ed27f; }
   .faults { color: #e0752d; } .muted { color: #6e7277; }
   #msg { padding: 6px 8px; color: #8e8e9e; min-height: 18px; }
+  #layout { padding: 6px 8px; border-bottom: 1px solid #2c3235; display: flex; gap: 8px; align-items: center; }
+  select { font: inherit; background: #22252b; color: #ccccdc; border: 1px solid #3d4147; border-radius: 3px; padding: 2px 4px; }
+  button.load { border-color: #3274d9; color: #8ab8ff; }
+  button.yes { background: #3274d9; color: #fff; border-color: #3274d9; }
+  #layout-state { color: #8e8e9e; }
 </style></head><body>
+<div id="layout"><span>Warehouse layout</span><select id="layout-pick"></select>
+<button class="load" id="layout-load">Load layout</button><span id="layout-confirm"></span>
+<span id="layout-state"></span></div>
 <table><thead><tr><th>Robot</th><th>Health</th><th>Faults</th><th>Job</th><th>Battery</th>
 <th>Operator</th><th>Test faults</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="msg">Buttons act on the live fleet.</div>
@@ -217,7 +290,9 @@ function button(text, cls, onclick) { const b = document.createElement("button")
 async function refresh() {
   if (busy) return;
   let data;
-  try { data = await (await fetch("/api/state")).json(); } catch (e) { return; }
+  try { data = await (await fetch("/api/state")).json(); }
+  catch (e) { document.getElementById("layout-state").textContent = "fleet restarting or stopped..."; return; }
+  if (data.layout) showLayout(data.layout);
   const body = document.getElementById("rows"); body.replaceChildren();
   for (const r of data.robots) {
     const tr = document.createElement("tr");
@@ -240,6 +315,40 @@ async function refresh() {
     body.appendChild(tr);
   }
 }
+let layoutNames = "";
+function showLayout(info) {
+  const pick = document.getElementById("layout-pick");
+  const names = info.names.join(",");
+  if (names !== layoutNames) {            // fill the list once (keep the user's choice)
+    layoutNames = names; pick.replaceChildren();
+    for (const n of info.names) { const o = document.createElement("option");
+      o.value = n; o.textContent = info.titles[n] || n; pick.appendChild(o); }
+    pick.value = info.active;
+  }
+  const title = info.titles[info.active] || info.active || "-";
+  let text = "running: " + title;
+  if (info.service_state === "switching") text = "switching to " + (info.titles[info.service_layout] || info.service_layout) + "...";
+  else if (!info.service) text += " (switching needs the fleet_layout service)";
+  document.getElementById("layout-state").textContent = text;
+}
+function confirmLayout() {
+  const pick = document.getElementById("layout-pick"), box = document.getElementById("layout-confirm");
+  const label = pick.options[pick.selectedIndex].textContent;
+  box.replaceChildren();
+  box.appendChild(document.createTextNode("Restart the whole fleet on " + label + "? "));
+  box.appendChild(button("Yes, switch", "yes", async () => {
+    box.replaceChildren(); busy = true;
+    document.getElementById("msg").textContent = "working...";
+    try {
+      const r = await fetch("/api/layout", {method: "POST", headers: {"Content-Type": "application/json"},
+                                            body: JSON.stringify({layout: pick.value})});
+      document.getElementById("msg").textContent = (await r.json()).message || "done";
+    } catch (e) { document.getElementById("msg").textContent = "control panel not reachable"; }
+    busy = false;
+  }));
+  box.appendChild(button("Cancel", "", () => box.replaceChildren()));
+}
+document.getElementById("layout-load").onclick = confirmLayout;
 refresh(); setInterval(refresh, 1000);
 </script></body></html>
 """
@@ -263,6 +372,10 @@ def main():
         executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        if rclpy.ok():
+            raise
+        # Ctrl-C landed inside rclpy's wait or take: shutting down, not a crash.
     finally:
         if server is not None:
             server.shutdown()

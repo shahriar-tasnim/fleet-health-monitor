@@ -1,7 +1,8 @@
 """The fleet manager: makes transport orders and hands them to robots. No ROS.
 
-Orders follow the factory's flow: raw stock from the racks to a CNC cell, machined parts
-from a CNC cell to a packing bench, packed orders from a bench to shipping. An idle robot
+Orders follow the active layout's flows (factory_map.FLOWS, from the layout file): in the
+factory, raw stock from the racks to a CNC cell, machined parts from a CNC cell to a packing
+bench, packed orders from a bench to shipping. An idle robot
 gets the waiting order whose pickup is the shortest drive ahead of it (orders that have
 waited long get a bonus, so none is left behind). A robot whose
 battery is low gets sent to a free charging pad instead.
@@ -16,15 +17,6 @@ from dataclasses import dataclass, field
 
 from fleet_sim import factory_map as fm
 
-RACKS = ["RACK-A", "RACK-B", "RACK-C", "RACK-D"]
-CNCS = ["CNC-1", "CNC-2"]
-PACKS = ["PACK-1", "PACK-2", "PACK-3"]
-FLOWS = [  # (cargo, pickups, drop-offs, weight)
-    ("raw stock", RACKS, CNCS, 3),
-    ("machined part", CNCS, PACKS, 3),
-    ("packed order", PACKS, ["SHIP"], 2),
-    ("spare parts", RACKS, PACKS, 1),
-]
 RESEND_S = 2.0          # re-send a job if the robot has not taken it by then
 UNAVAILABLE = ("FAULTED", "OFFLINE")   # health states that get no work
 DELIVERING = ("to_pickup", "loading", "to_dropoff", "unloading")
@@ -48,7 +40,7 @@ class RobotView:
     state: str = "idle"
     task_id: str = ""
     carrying: bool = False
-    plan_node: str = "SW"
+    plan_node: str = ""
     battery: float = 100.0
     seen: float = 0.0
     task: Task = None
@@ -161,7 +153,8 @@ class Dispatcher:
 
     # ---- helpers --------------------------------------------------------------------------
     def _new_order(self, now):
-        cargo, pickups, dropoffs, _ = self.rng.choices(FLOWS, weights=[f[3] for f in FLOWS])[0]
+        flows = fm.FLOWS                         # (cargo, pickups, drop-offs, weight)
+        cargo, pickups, dropoffs, _ = self.rng.choices(flows, weights=[f[3] for f in flows])[0]
         self.count += 1
         return Task(f"O{self.count:04d}", "deliver", cargo, self.rng.choice(pickups),
                     self.rng.choice(dropoffs), created=now)
@@ -176,7 +169,7 @@ class Dispatcher:
             if pad is not None:
                 self.count += 1
                 return Task(f"C{self.count:04d}", "charge", "", "", pad, created=now)
-        if not self.orders or r.plan_node not in fm.LANE_INDEX:
+        if not self.orders or r.plan_node not in fm.POINTS:
             return None
         best = min(self.orders, key=lambda o: fm.lane_distance(r.plan_node, o.pickup)
                    - AGE_BONUS_M_PER_S * (now - o.created))

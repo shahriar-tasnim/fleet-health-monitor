@@ -11,6 +11,7 @@ from fleet_interfaces.msg import FleetSummary, Task, TaskStatus
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
+from fleet_sim import factory_map as fm
 from fleet_sim.dispatch import Dispatcher
 
 SUMMARY_PERIOD_S = 30.0
@@ -19,6 +20,7 @@ SUMMARY_PERIOD_S = 30.0
 class DispatcherNode(Node):
     def __init__(self):
         super().__init__("fleet_dispatcher")
+        fm.use(self.declare_parameter("layout", "").value or None)   # whose flows to order
         self.dispatcher = Dispatcher(
             seed=self.declare_parameter("seed", 1).value,
             charge_below=self.declare_parameter("charge_below_pct", 50.0).value)
@@ -28,7 +30,7 @@ class DispatcherNode(Node):
         self.create_timer(0.5, self.tick)
         self.create_timer(SUMMARY_PERIOD_S, self.summary)
         self.started = self.now()
-        self.get_logger().info("dispatcher up, waiting for robots")
+        self.get_logger().info(f"dispatcher up on layout {fm.ACTIVE}, waiting for robots")
 
     def now(self):
         return self.get_clock().now().nanoseconds / 1e9
@@ -63,6 +65,10 @@ def main():
         rclpy.spin(DispatcherNode())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        if rclpy.ok():
+            raise
+        # Ctrl-C landed inside rclpy's wait or take: shutting down, not a crash.
     finally:
         rclpy.try_shutdown()
 

@@ -2,7 +2,9 @@
 
 A job is either a delivery (drive to the pickup station, load, drive to the drop-off
 station, unload) or a charge (drive into the dock, charge on a pad, drive out). With no
-job the robot keeps driving round the lane, so it never blocks anyone.
+job the robot keeps driving round the loop, so it never blocks anyone. Routes are the
+shortest drive on the active layout's lane graph (factory_map.route); in a two-way aisle
+the robot aims left of the centre line (factory_map.target_point) so oncoming robots pass.
 
 A robot that has broken down on the lane (FAULTED or OFFLINE) is not waited for: the robot
 behind it pulls out to the inside of the lane, drives past, and rejoins the lane beyond it,
@@ -28,6 +30,8 @@ class TaskRunner:
         x, y, yaw, previous = fm.lane_start(start_fraction)
         self.start_pose = (x, y, yaw)
         self.last_node = previous   # last node reached; new plans start after it
+        self.came_from = None       # the node reached before last_node (no U-turns back to it)
+        self.cleared = None         # loop node we were let onto at an aisle exit
         self.queue = []             # node names still to drive to, in order
         self.state = "idle"         # idle, to_pickup, loading, to_dropoff, unloading,
                                     # to_charger, charging, leaving_dock
@@ -47,7 +51,7 @@ class TaskRunner:
         return {"to_pickup": self.pickup, "loading": self.pickup,
                 "to_dropoff": self.dropoff, "unloading": self.dropoff,
                 "to_charger": self.dropoff, "charging": self.dropoff,
-                "leaving_dock": "DOCK-OUT"}.get(self.state, "")
+                "leaving_dock": fm.DOCK_EXIT}.get(self.state, "")
 
     # ---- taking a job ---------------------------------------------------------------------
     def assign(self, task_id, kind, cargo, pickup, dropoff):
@@ -58,13 +62,14 @@ class TaskRunner:
         self.pickup, self.dropoff = pickup, dropoff
         target = dropoff if kind == "charge" else pickup
         start = self.plan_node
+        came_from = self.last_node if self.queue else self.came_from
         keep = self.queue[:1]                 # finish driving to the node we are heading for
         if start == target:
             rest = []
         elif kind == "charge":
-            rest = fm.dock_in_path(start, target)
+            rest = fm.dock_in_path(start, target, came_from)
         else:
-            rest = fm.lane_path(start, target)
+            rest = fm.lane_path(start, target, came_from)
         self.queue = keep + rest
         self.state = "to_charger" if kind == "charge" else "to_pickup"
         return True
@@ -107,28 +112,49 @@ class TaskRunner:
             self.detour.pop(0)
         while True:
             if not self.queue:
-                if self.state == "idle":      # no job: keep driving round the lane
-                    nxt = (fm.LANE_INDEX[self.last_node] + 1) % len(fm.LANE)
-                    self.queue = [fm.LANE[nxt][0]]
+                if self.state == "idle":      # no job: keep driving round the loop
+                    self.queue = fm.roam_path(self.last_node, self.came_from)
                     continue
                 self._arrived(now)            # reached the end of the plan
                 if self.state in ("loading", "unloading", "charging"):
                     return 0.0, 0.0
                 continue
             name = self.queue[0]
-            tx, ty = fm.POINTS[name]
-            stopping = self.state != "idle" and (len(self.queue) == 1 or name == "DOCK-HOLD")
+            hold = fm.exit_hold(self.last_node, name) if self.cleared != name else None
+            if hold is not None:                  # leaving an aisle: loop traffic goes first
+                wait = self._exit_wait(x, y, yaw, range_m, hold, name, others, broken)
+                if wait is not None:
+                    return wait
+            tx, ty = fm.target_point(self.last_node, name)
+            stopping = self.state != "idle" and (len(self.queue) == 1 or name == fm.DOCK_HOLD)
             reach = fm.STOP_REACH_M if stopping else fm.PASS_REACH_M
             if stopping and any(math.dist((tx, ty), b) < BLOCKED_STOP_M
                                 and math.dist((x, y), b) < BLOCKED_STOP_M for b in broken):
                 reach = 99.0                      # station taken by a broken robot: serve it from here
             if math.hypot(tx - x, ty - y) >= reach:
                 return drive_to(x, y, yaw, tx, ty, range_m, stopping=stopping)
-            if name == "DOCK-HOLD" and not merge_clear([o for o in others if o not in broken]):
+            if name == fm.DOCK_HOLD and not merge_clear([o for o in others if o not in broken]):
                 return 0.0, 0.0               # lane traffic has right of way (a broken robot
                                               # is not traffic: we pass it like anyone else)
             self.queue.pop(0)
-            self.last_node = name
+            self.came_from, self.last_node = self.last_node, name
+            self.cleared = None
+
+    def _exit_wait(self, x, y, yaw, range_m, hold, name, others, broken):
+        """Drive to the hold point before an aisle exit and wait there until the loop is clear.
+
+        Returns wheel speeds while driving there or waiting, or None once we may go on.
+        """
+        px, py = fm.POINTS[self.last_node]
+        nx, ny = fm.POINTS[name]
+        d = math.dist((px, py), (nx, ny))
+        along = ((x - hold[0]) * (nx - px) + (y - hold[1]) * (ny - py)) / d
+        if along < -fm.PASS_REACH_M:
+            return drive_to(x, y, yaw, *hold, range_m, stopping=True)
+        if fm.junction_clear(name, [o for o in others if o not in broken]):
+            self.cleared = name
+            return None
+        return (0.0, 0.0) if along < 0.3 else None    # already out in the junction: go on
 
     def _plan_detour(self, x, y, yaw, broken):
         """If a broken robot stands in the lane ahead, plan a way round it on the inside."""
@@ -172,7 +198,7 @@ class TaskRunner:
         if not fm.path_clear([(x, y), pull_out, rejoin, (nx, ny)]):
             return                                # a machine is in the way: wait
         for name in skipped:
-            self.last_node = name
+            self.came_from, self.last_node = self.last_node, name
         self.queue = rest[:1] if self.state == "idle" else rest
         self.detour = [pull_out, rejoin]
 
@@ -199,21 +225,16 @@ class TaskRunner:
         if self.state == "loading":
             self.carrying = True
             self.state = "to_dropoff"
-            self.queue = [] if self.dropoff == self.pickup else fm.lane_path(self.pickup, self.dropoff)
+            self.queue = [] if self.dropoff == self.pickup else \
+                fm.lane_path(self.pickup, self.dropoff, self.came_from)
         else:                                 # unloading done: delivery job done
             self.carrying = False
             self.state = "idle"
 
 
 def merge_clear(others):
-    """True when the lane at DOCK-OUT is clear, so a charged robot may rejoin it.
-
-    Only lane traffic counts: robots coming towards DOCK-OUT (up to MERGE_CLEAR_M behind
-    it) or still right at it. Robots that have already gone past do not matter.
-    """
-    mx, my = fm.POINTS["DOCK-OUT"]
-    return not any(abs(oy - my) < 0.5 and mx - fm.MERGE_CLEAR_M < ox < mx + 0.6
-                   for ox, oy in others)
+    """True when the loop at the dock exit is clear, so a charged robot may rejoin it."""
+    return fm.merge_clear(others)
 
 
 def _segment_distance(b, p, q):
