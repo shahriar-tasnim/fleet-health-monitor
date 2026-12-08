@@ -7,9 +7,12 @@
 #               Map dashboard shows where every robot is)
 #   Prometheus  http://localhost:9090
 #   MQTT        docker compose exec mosquitto mosquitto_sub -t 'fleet/#' -v
+#   Alerts      http://localhost:8090/fleet-alerts   (ntfy: subscribe in the browser, or in the
+#               ntfy phone app with server http://<this computer's address>:8090; no account)
 #   stop        docker compose down
 #
-# The monitor runs on the host (not in Docker) and serves metrics on port 8000.
+# The monitor runs on the host (not in Docker) and serves metrics on port 8000; the alerts
+# node (fleet_alerts) serves its Grafana panel data on port 8002.
 services:
   prometheus:
     image: prom/prometheus:v3
@@ -38,6 +41,21 @@ services:
       - prometheus
     restart: unless-stopped
 
+  ntfy:
+    # Self-hosted ntfy for alerts: no account, no auth, nothing leaves this computer.
+    image: binwiederhier/ntfy:v2
+    command: serve
+    environment:
+      NTFY_BASE_URL: http://localhost:8090
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db   # keep a day of alerts for late subscribers
+      NTFY_CACHE_DURATION: 24h
+      NTFY_BEHIND_PROXY: "false"
+    volumes:
+      - ntfy-cache:/var/cache/ntfy
+    ports:
+      - "8090:80"
+    restart: unless-stopped
+
   mosquitto:
     image: eclipse-mosquitto:2
     volumes:
@@ -45,3 +63,6 @@ services:
     ports:
       - "1883:1883"
     restart: unless-stopped
+
+volumes:
+  ntfy-cache:

@@ -20,6 +20,7 @@ setup(
     entry_points={
         "console_scripts": [
             "monitor_node = fleet_monitor.monitor_node:main",
+            "fleet_alerts = fleet_monitor.alerts_node:main",
         ],
     },
 )

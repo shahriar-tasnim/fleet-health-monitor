@@ -80,3 +80,35 @@ def test_dashboards_link_to_each_other():
     health, floor = load("fleet.json"), load("floor_map.json")
     assert any(link.get("url") == "/d/fleet-floor-map" for link in health.get("links", []))
     assert any(link.get("url") == "/d/fleet-health" for link in floor.get("links", []))
+
+
+def test_both_dashboards_list_unacknowledged_alerts_from_fleet_alerts():
+    pytest.importorskip("rclpy")
+    from fleet_core.alerts import AlertManager
+    from fleet_monitor.alerts_node import metrics_text
+    am = AlertManager()
+    am.on_event("r1", "ESTOP", "raised", 0.0)
+    exported = {line.split("{")[0] for line in metrics_text(am, {}).splitlines()
+                if line and not line.startswith("#")}
+    for name in ("fleet.json", "floor_map.json"):
+        [panel] = [p for p in load(name)["panels"] if p["title"].startswith("Active alerts")]
+        assert panel["type"] == "table"
+        metric = re.findall(r"\b(fleet_alert_\w+)", panel["targets"][0]["expr"])
+        assert metric and set(metric) <= exported, name
+        links = [p for o in panel["fieldConfig"]["overrides"] for p in o["properties"]
+                 if p["id"] == "links"]
+        assert links, f"{name}: runbook link missing"
+
+
+def test_fleet_health_alerts_panel_is_up_to_date():
+    gen = generator()
+    health = load("fleet.json")
+    assert gen.health_with_alerts(health) == health, "run: python tools/make_floor_map.py"
+
+
+def test_telemetry_stack_has_a_local_ntfy_and_scrapes_the_alerts():
+    compose = (TELEMETRY / "docker-compose.yml").read_text()
+    assert "image: binwiederhier/ntfy" in compose and '"8090:80"' in compose
+    assert "NTFY_AUTH" not in compose                 # no accounts: anyone local may subscribe
+    prometheus = (TELEMETRY / "prometheus.yml").read_text()
+    assert "host.docker.internal:8002" in prometheus

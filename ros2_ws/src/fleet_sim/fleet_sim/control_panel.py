@@ -10,12 +10,16 @@ Each row shows the robot's health, job and battery, with buttons for:
 
 At the top, "Warehouse layout" picks another floor plan and "Load layout" (after a confirm)
 asks the fleet_layout service over MQTT (fleet/layout/set) to restart the fleet on it.
+Below it, "Active alerts" lists the alerts from fleet_alerts (alerts_url) with an "Ack"
+button that stops their escalation.
 
 It only listens on 127.0.0.1, so only someone on this computer can press anything.
 """
 import json
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import rclpy
@@ -67,6 +71,7 @@ class ControlPanel(Node):
         super().__init__("fleet_control")
         self.port = self.declare_parameter("port", 8001).value
         self.layout = self.declare_parameter("layout", "").value
+        self.alerts_url = self.declare_parameter("alerts_url", "http://localhost:8002").value
         self.layout_service = None             # latest fleet/layout/active message, if any
         self.mqtt = self.start_mqtt(self.declare_parameter("mqtt_host", "localhost").value,
                                     self.declare_parameter("mqtt_port", 1883).value)
@@ -76,6 +81,31 @@ class ControlPanel(Node):
         self.create_subscription(TaskStatus, "/fleet/task_status", self.on_job, 50)
         self.clear_client = self.create_client(ClearFault, "/fleet/clear_fault")
         self.inject_clients = {}
+
+    # ---- alerts (from fleet_alerts) -----------------------------------------------------
+    def alerts(self):
+        """Active alerts from fleet_alerts, or None if it is not running."""
+        if not self.alerts_url:
+            return None
+        try:
+            with urllib.request.urlopen(f"{self.alerts_url}/alerts", timeout=0.5) as r:
+                return json.load(r)["active"]
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def ack_alert(self, alert_id):
+        """Acknowledge an alert (stops its escalation). Returns a message for the page."""
+        if not self.alerts_url:
+            return "alerts are off"
+        req = urllib.request.Request(f"{self.alerts_url}/alerts/{int(alert_id)}/ack?by=grafana",
+                                     data=b"", method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=2) as r:
+                return json.load(r)["message"]
+        except urllib.error.HTTPError as e:
+            return json.load(e).get("message", f"HTTP {e.code}")
+        except (OSError, ValueError, KeyError):
+            return "the fleet_alerts service is not reachable"
 
     # ---- warehouse layout ---------------------------------------------------------------
     def start_mqtt(self, host, port):
@@ -211,18 +241,21 @@ def make_handler(panel):
                 self.send(200, PAGE, "text/html; charset=utf-8")
             elif self.path == "/api/state":
                 self.send(200, json.dumps({"robots": panel.rows(), "faults": TEST_FAULTS,
-                                           "layout": panel.layout_info()}))
+                                           "layout": panel.layout_info(),
+                                           "alerts": panel.alerts()}))
             else:
                 self.send(404, json.dumps({"error": "not found"}))
 
         def do_POST(self):
-            if self.path not in ("/api/action", "/api/layout"):
+            if self.path not in ("/api/action", "/api/layout", "/api/ack"):
                 return self.send(404, json.dumps({"error": "not found"}))
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if self.path == "/api/layout":
                     message = panel.request_layout(str(body["layout"]))
+                elif self.path == "/api/ack":
+                    message = panel.ack_alert(int(body["id"]))
                 else:
                     message = panel.act(str(body["robot"]), str(body["action"]),
                                         str(body.get("fault", "")))
@@ -262,10 +295,20 @@ PAGE = """<!DOCTYPE html>
   button.load { border-color: #3274d9; color: #8ab8ff; }
   button.yes { background: #3274d9; color: #fff; border-color: #3274d9; }
   #layout-state { color: #8e8e9e; }
+  #alerts { padding: 4px 8px 6px; border-bottom: 1px solid #2c3235; }
+  #alerts .title { color: #8e8e9e; font-weight: 500; margin-bottom: 2px; }
+  #alerts div.row { padding: 2px 0; }
+  .sev { display: inline-block; min-width: 58px; text-align: center; border-radius: 3px; padding: 0 5px;
+         font-weight: 600; color: #fff; margin-right: 6px; }
+  .critical { background: #e02f44; } .warning { background: #e0752d; }
+  .esc { color: #ff7383; font-weight: 600; }
+  a { color: #8ab8ff; }
+  button.ack { border-color: #e02f44; color: #ff9aa6; margin-left: 6px; }
 </style></head><body>
 <div id="layout"><span>Warehouse layout</span><select id="layout-pick"></select>
 <button class="load" id="layout-load">Load layout</button><span id="layout-confirm"></span>
 <span id="layout-state"></span></div>
+<div id="alerts" style="display:none"></div>
 <table><thead><tr><th>Robot</th><th>Health</th><th>Faults</th><th>Job</th><th>Battery</th>
 <th>Operator</th><th>Test faults</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="msg">Buttons act on the live fleet.</div>
@@ -293,6 +336,7 @@ async function refresh() {
   try { data = await (await fetch("/api/state")).json(); }
   catch (e) { document.getElementById("layout-state").textContent = "fleet restarting or stopped..."; return; }
   if (data.layout) showLayout(data.layout);
+  showAlerts(data.alerts);
   const body = document.getElementById("rows"); body.replaceChildren();
   for (const r of data.robots) {
     const tr = document.createElement("tr");
@@ -313,6 +357,38 @@ async function refresh() {
       tests.appendChild(button(LABEL[f] || f, r.injected.includes(f) ? "on" : "", () => act(r.robot, "fault", f)));
     tr.appendChild(tests);
     body.appendChild(tr);
+  }
+}
+async function ack(id) {
+  busy = true;
+  document.getElementById("msg").textContent = "working...";
+  try {
+    const r = await fetch("/api/ack", {method: "POST", headers: {"Content-Type": "application/json"},
+                                       body: JSON.stringify({id})});
+    document.getElementById("msg").textContent = (await r.json()).message || "done";
+  } catch (e) { document.getElementById("msg").textContent = "control panel not reachable"; }
+  busy = false; refresh();
+}
+function showAlerts(alerts) {
+  const box = document.getElementById("alerts");
+  if (!alerts || !alerts.length) { box.style.display = "none"; return; }
+  box.style.display = ""; box.replaceChildren();
+  const t = document.createElement("div"); t.className = "title"; t.textContent = "Active alerts";
+  box.appendChild(t);
+  for (const a of alerts) {
+    const row = document.createElement("div"); row.className = "row";
+    const sev = document.createElement("span"); sev.className = "sev " + a.severity;
+    sev.textContent = a.severity; row.appendChild(sev);
+    const since = new Date(a.raised_at * 1000).toLocaleTimeString();
+    row.appendChild(document.createTextNode(a.robot + ": " + a.description + " (" + a.fault + ")" +
+      (a.zone && a.zone !== "UNKNOWN" ? " at " + a.zone : "") + ", since " + since + " "));
+    if (a.escalations) { const e = document.createElement("span"); e.className = "esc";
+      e.textContent = "escalated x" + a.escalations + " "; row.appendChild(e); }
+    const link = document.createElement("a"); link.href = a.runbook; link.target = "_blank";
+    link.textContent = "runbook"; row.appendChild(link);
+    if (a.acked) row.appendChild(document.createTextNode("  acknowledged by " + a.acked_by));
+    else row.appendChild(button("Ack", "ack", () => ack(a.id)));
+    box.appendChild(row);
   }
 }
 let layoutNames = "";

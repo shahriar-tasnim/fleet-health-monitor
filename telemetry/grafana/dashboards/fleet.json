@@ -274,13 +274,185 @@
       }
     },
     {
+      "type": "table",
+      "title": "Active alerts (not acknowledged)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "description": "From fleet_alerts. Acknowledge with the Ack button on the ntfy notification or in the fleet control panel; that stops escalation.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "expr": "fleet_alert_unacked * 1000"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true,
+              "id": true
+            },
+            "indexByName": {
+              "severity": 0,
+              "robot": 1,
+              "fault": 2,
+              "zone": 3,
+              "layout": 4,
+              "Value": 5,
+              "escalations": 6,
+              "runbook": 7
+            },
+            "renameByName": {
+              "Value": "since",
+              "escalations": "reminders sent"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "since",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No unacknowledged alerts",
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "since"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runbook"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open the runbook",
+                    "url": "${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(\\w+)\\.md$",
+                      "result": {
+                        "text": "runbook: $1",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
       "type": "text",
       "title": "Fleet control  (E-stop, reset, test faults)",
       "gridPos": {
         "h": 13,
         "w": 24,
         "x": 0,
-        "y": 4
+        "y": 10
       },
       "options": {
         "mode": "html",
@@ -298,7 +470,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 17
+        "y": 23
       },
       "targets": [
         {
@@ -406,7 +578,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 27
+        "y": 33
       },
       "targets": [
         {
@@ -472,7 +644,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 27
+        "y": 33
       },
       "targets": [
         {

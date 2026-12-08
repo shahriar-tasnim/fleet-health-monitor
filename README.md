@@ -26,6 +26,9 @@ another robot and the others drive round it.
   control panel (E-STOP, RESET and test faults for every robot).
 - **Three warehouse layouts** (factory loop, narrow aisle, cross dock), switched from the
   Grafana dashboard; the robots, scene and floor map follow.
+- **Alerts with escalation, no accounts.** A critical fault is pushed at once to a
+  self-hosted ntfy server (phone app or browser) and as a desktop notification; if nobody
+  acknowledges it, it comes back louder every 5 minutes. Ack from the phone or from Grafana.
 - **Runbooks** for every fault, written from real injection sessions.
 
 ## Architecture
@@ -38,6 +41,9 @@ flowchart LR
   M["fleet_monitor<br/>(fleet_core: detectors, latching)"]
   D["dispatcher<br/>orders and charging"]
   C["control panel<br/>localhost:8001"]
+  A["fleet_alerts<br/>(fleet_core.alerts)<br/>ack + metrics :8002"]
+  N[("ntfy :8090<br/>phone / browser")]
+  K["desktop<br/>notify-send"]
   V["fleet viewer<br/>(optional 3D window)"]
   P[("Prometheus<br/>:9090")]
   G["Grafana :3000<br/>Fleet Health dashboard"]
@@ -56,6 +62,12 @@ flowchart LR
   M -- "/metrics :8000" --> P --> G
   M -- "fleet/&lt;id&gt;/state, fleet/events" --> Q
   G -. "embeds" .-> C
+  M -- "/fleet/events" --> A
+  A -- "push" --> N
+  A --> K
+  N -. "Ack button" .-> A
+  C -- "Ack" --> A
+  A -- "/metrics :8002" --> P
 ```
 
 The fault logic lives in [`fleet_core`](fleet_core/), a plain Python package with no ROS
@@ -65,7 +77,7 @@ wrap it:
 | Package | What is in it |
 |---|---|
 | `fleet_interfaces` | Messages and services: Heartbeat, HealthEvent, FleetSummary, Task, ClearFault, InjectFault |
-| `fleet_monitor` | The monitor node, Prometheus and MQTT export |
+| `fleet_monitor` | The monitor node, Prometheus and MQTT export, the alerts node (ntfy and desktop) |
 | `fleet_sim` | MuJoCo robots, factory map, dispatcher, fault injector, control panel, fleet viewer |
 | `fleet_bringup` | `fleet.launch.py` and the launch test |
 
@@ -89,7 +101,7 @@ python -m colcon build --symlink-install
 source install/setup.bash
 ```
 
-Start the dashboards (Prometheus, Grafana, MQTT broker):
+Start the dashboards (Prometheus, Grafana, MQTT broker, ntfy for alerts):
 
 ```bash
 cd telemetry && docker compose up -d && cd ..
@@ -114,6 +126,7 @@ Launch options: `robots:=N` (default 3), `viewer:=true`, `layout:=<name>` (see
 [warehouse layouts](#warehouse-layouts)), `jobs:=false` (robots just drive round the lane),
 `control:=false` (no control panel), `world:=arena` (the small test arena),
 `metrics_port:=`, `control_port:=`, `mqtt_host:=` / `mqtt_port:=` (`mqtt_host:=off` for none).
+Alert options are listed under [alerts](#alerts).
 
 ## Warehouse layouts
 
@@ -209,7 +222,9 @@ State tiles, the fleet control panel (health, job, battery and buttons for every
 health timeline per robot, battery levels and faults raised per 30 s. Prometheus metrics on
 `localhost:8000/metrics`: `fleet_robots{state}`, `robot_state{robot}`,
 `robot_battery_pct{robot}`, `robot_x_m{robot}`, `robot_y_m{robot}`, `robot_yaw_rad{robot}`,
-`fault_events_total{fault,zone}`, `fleet_layout_info{layout}`. MQTT: one retained JSON message per robot on
+`fault_events_total{fault,zone}`, `fleet_layout_info{layout}`; and from the alerts node on
+`localhost:8002/metrics`: `fleet_alert_unacked{robot,fault,severity,zone,layout,runbook}`
+(value: when it was raised) and `fleet_alerts_sent_total{kind}`. MQTT: one retained JSON message per robot on
 `fleet/<id>/state` every second, and every health change (with its zone) on `fleet/events`.
 
 ### Fleet Floor Map
@@ -226,6 +241,86 @@ next refresh). The map holds every layout and shows the one the monitor reports;
 switch the old layout's trails fade out within 2 minutes. It is generated from the layout
 files: after changing one, run `python tools/make_floor_map.py`.
 
+## Alerts
+
+![ntfy in the browser: an E-stop alert and its escalation, each with Ack and Runbook buttons](docs/alerts_ntfy.png)
+
+When a robot breaks down, the `fleet_alerts` node tells you, with nothing to sign up for:
+no email, no phone number, no account anywhere.
+
+| Fault | What happens |
+|---|---|
+| ESTOP, MOTOR_STALL, HEARTBEAT_TIMEOUT (offline) | **critical**: sent at once. Not acknowledged after 5 min, it is sent again as urgent (ntfy top priority, critical desktop notification), and again every 5 min, up to 6 reminders |
+| LOW_BATTERY, SENSOR_FREEZE | **warning**: collected for 60 s and sent as one message; never escalates |
+| any fault cleared | a "Resolved" message (only if the alert had been sent) |
+
+Every alert says which robot, the fault, the zone it was in, the layout, the time and a link
+to the [runbook](docs/runbooks/). The same fault on the same robot is one alert while it
+lasts. Acknowledging stops the reminders; the alert stays on the list until the fault is
+cleared.
+
+Where alerts go:
+
+- **ntfy** ([ntfy.sh](https://ntfy.sh), open source), run by `docker compose` on
+  **http://localhost:8090**, topic `fleet-alerts`. No login: anyone who can reach the port
+  can read the topic, so keep it on your own network.
+- **Desktop notifications** with `notify-send` (on by default on Ubuntu; `libnotify-bin`).
+- **Grafana**: an *Active alerts* table on Fleet Health and the Floor Map lists every
+  unacknowledged alert with a runbook link, and the fleet control panel shows them with an
+  **Ack** button.
+
+![Fleet Health: Active alerts table and the control panel's alert list with Ack buttons](docs/alerts_fleet_health.png)
+
+### Subscribe, no account needed
+
+- **Browser on this computer:** open **http://localhost:8090/fleet-alerts**. Click
+  *Grant now* if you want the browser to pop up notifications too.
+- **Android phone** on the same Wi-Fi: install the free *ntfy* app (Google Play or
+  F-Droid), tap **+**, enter topic `fleet-alerts`, tick *Use another server* and enter
+  `http://<laptop IP>:8090` (find the IP with `hostname -I`). The app asks for no account.
+  If nothing arrives, allow port 8090 and 8002 through the firewall (`sudo ufw allow 8090`,
+  `sudo ufw allow 8002`).
+- **Any phone or tablet browser** on the same Wi-Fi: `http://<laptop IP>:8090/fleet-alerts`.
+- **iPhone:** the ntfy iOS app works with a self-hosted server only while the app is open
+  (iOS background push goes through ntfy.sh); use the browser page, or the public option
+  below.
+
+**Ack** on an alert (phone app or web page) sends a POST to the alerts node on
+`http://<laptop IP>:8002/alerts/<id>/ack`, so the phone has to be on the same network.
+**Ack** in the Grafana control panel does the same. Both are verified to stop the reminders.
+
+**Away from home (optional, off by default):** `ntfy_public_topic:=<long random name>` also
+sends every alert to the public server ntfy.sh, still without an account. Make the topic
+long and random (`python3 -c "import secrets; print('fleet-' + secrets.token_urlsafe(18))"`)
+and subscribe to it in the app without changing the server. Privacy: anyone who knows or
+guesses the topic can read the alerts (robot names, faults, zones, runbook links), and they
+pass through a server you do not run. Ack buttons still only work on your own network.
+
+Launch options (for `ros2 launch fleet_bringup fleet.launch.py` and `fleet_layout`):
+
+| Option | Default | |
+|---|---|---|
+| `alerts:=` | `true` | `false` for no alerts node |
+| `ntfy_url:=` | `http://localhost:8090` | `off` for no self-hosted ntfy |
+| `ntfy_topic:=` | `fleet-alerts` | |
+| `ntfy_public_topic:=` | `off` | topic on ntfy.sh, see above |
+| `desktop_alerts:=` | `true` | |
+| `escalate_after_s:=` | `300` | seconds before the first reminder (and between reminders) |
+| `alerts_port:=` | `8002` | ack endpoint, `/alerts` (JSON) and `/metrics` |
+
+From a terminal: `curl localhost:8002/alerts` lists them,
+`curl -X POST localhost:8002/alerts/3/ack` acknowledges alert 3, and
+`curl -X POST 'localhost:8002/alerts/ack?robot=r4'` acknowledges all of r4's.
+
+Measured on a test stack (10 robots, reminders after 30 s): E-STOP pressed in Grafana showed
+up in the ntfy web page in 0.6 s and on the desktop in 0.7 s; the reminder came 30 s later at
+top priority with a critical desktop notification; Ack from the ntfy page and from Grafana
+each stopped the reminders; RESET sent "Resolved" about 1.4 s later.
+
+The rules are in [`fleet_core/alerts.py`](fleet_core/fleet_core/alerts.py) (no ROS, unit
+tested); the node is
+[`fleet_monitor/alerts_node.py`](ros2_ws/src/fleet_monitor/fleet_monitor/alerts_node.py).
+
 ## When a robot breaks down
 
 With 2 of 10 robots broken (one E-stopped, one stalled), the other 8 kept delivering at about
@@ -240,16 +335,56 @@ With 2 of 10 robots broken (one E-stopped, one stalled), the other 8 kept delive
 Limits: a robot that breaks down inside the charging dock blocks the dock, and with half
 the fleet broken at once the lane can still jam.
 
+## Commands cheat sheet
+
+Every new terminal needs these three lines first (from the repository folder):
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source .venv/bin/activate
+source ros2_ws/install/setup.bash
+```
+
+After pulling new code (stop the fleet first with Ctrl-C):
+
+```bash
+git checkout main && git pull
+cd ros2_ws && python -m colcon build --symlink-install && source install/setup.bash && cd ..
+cd telemetry && docker compose up -d && cd ..        # also starts anything new, like ntfy
+```
+
+Run it:
+
+```bash
+ros2 run fleet_sim fleet_layout robots:=10 viewer:=true       # fleet, layouts switchable from Grafana
+```
+
+| Open | What |
+|---|---|
+| http://localhost:3000 | Grafana: Fleet Health and Fleet Floor Map |
+| http://localhost:8090/fleet-alerts | ntfy alerts in the browser |
+| http://localhost:8001 | fleet control panel on its own |
+| http://localhost:9090 | Prometheus |
+
+Useful extras:
+
+```bash
+ros2 run fleet_sim inject_fault r3 MOTOR_STALL        # break a robot (add "off" to fix)
+curl localhost:8002/alerts                            # open alerts as JSON
+cd telemetry && docker compose down && cd ..          # stop the dashboards
+```
+
 ## Tests and quality
 
 ```bash
-cd fleet_core && python -m pytest -q --cov=fleet_core && cd ..   # 25 tests, 99 % coverage
+cd fleet_core && python -m pytest -q --cov=fleet_core && cd ..   # 44 tests, 99 % coverage
 cd ros2_ws && ROS_DOMAIN_ID=99 python -m colcon test && python -m colcon test-result
 ruff check .                                              # lint, settings in ruff.toml
 ```
 
-- `fleet_core`: 25 unit tests, **99 % line coverage**.
-- ROS workspace: 121 tests, including real-physics tests (a robot delivers a part, passes a
+- `fleet_core`: 44 unit tests, **99 % line coverage**.
+- ROS workspace: 137 tests, including the alerts node with fake channels (escalation, ack
+  over HTTP, resolved, metrics), the ntfy and desktop channels, including real-physics tests (a robot delivers a part, passes a
   broken robot), checks that every layout is drivable and its scene compiles, a launch test
   that brings up the whole fleet, injects faults and checks the events, and a switch test
   that restarts a real fleet through every layout and waits for all robots HEALTHY.
@@ -263,9 +398,9 @@ not answer the launch test.
 ## Repository layout
 
 ```
-fleet_core/            fault logic, no ROS (detectors, health records, demo)
+fleet_core/            fault logic and alert rules, no ROS (detectors, health records, alerts, demo)
 ros2_ws/src/           ROS 2 packages (interfaces, monitor, sim, bringup)
-telemetry/             docker compose: Prometheus, Grafana (dashboard provisioned), Mosquitto
+telemetry/             docker compose: Prometheus, Grafana (dashboards provisioned), Mosquitto, ntfy
 tools/                 measure_latency.py, make_floor_map.py
 results/               measured latency
 docs/runbooks/         one runbook per fault
