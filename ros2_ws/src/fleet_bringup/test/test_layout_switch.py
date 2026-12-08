@@ -1,7 +1,8 @@
 """Switch test: run the real fleet under fleet_layout's supervisor, switch it through every
 layout, and check that after each switch every robot drives the new layout and is HEALTHY.
 
-Ports and MQTT are off (metrics_port:=0, control:=false, mqtt_host:=off), so this can run beside
+Ports, MQTT and alerts are off (metrics_port:=0, control:=false, mqtt_host:=off,
+alerts:=false), so this can run beside
 a fleet that is already up; give it its own ROS_DOMAIN_ID too.
 """
 import shutil
@@ -14,7 +15,8 @@ from fleet_sim import factory_map as fm
 from fleet_sim.layout_switch import LayoutSupervisor
 
 ROBOTS = 3
-ARGS = [f"robots:={ROBOTS}", "metrics_port:=0", "control:=false", "mqtt_host:=off"]
+ARGS = [f"robots:={ROBOTS}", "metrics_port:=0", "control:=false", "mqtt_host:=off",
+        "alerts:=false"]
 SWITCH_LIMIT_S = 30.0       # stop, restart and every robot HEALTHY again within this
 
 pytestmark = pytest.mark.skipif(shutil.which("ros2") is None, reason="needs a sourced ROS 2")

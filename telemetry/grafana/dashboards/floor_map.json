@@ -702,6 +702,179 @@
         "mode": "html",
         "content": "<div style=\"line-height:1.7\"><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#5794F2;margin-right:8px\"></span>UNKNOWN</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#73BF69;margin-right:8px\"></span>HEALTHY</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#FF9830;margin-right:8px\"></span>DEGRADED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#F2495C;margin-right:8px\"></span>FAULTED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#8e8e8e;margin-right:8px\"></span>OFFLINE</div><p style=\"margin-top:8px\">Thick grey: the one-way AMR loop (counter-clockwise) and the two-way aisles across it; thin: the charging dock; squares: stations and pads. The map shows the active warehouse layout (change it in the Fleet Health control panel). Hover a dot for the robot.</p><p><a href=\"/d/fleet-health\">Back to Fleet Health</a></p></div>"
       }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Active alerts (not acknowledged)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "description": "From fleet_alerts. Acknowledge with the Ack button on the ntfy notification or in the fleet control panel; that stops escalation.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "expr": "fleet_alert_unacked * 1000"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true,
+              "id": true
+            },
+            "indexByName": {
+              "severity": 0,
+              "robot": 1,
+              "fault": 2,
+              "zone": 3,
+              "layout": 4,
+              "Value": 5,
+              "escalations": 6,
+              "runbook": 7
+            },
+            "renameByName": {
+              "Value": "since",
+              "escalations": "reminders sent"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "since",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No unacknowledged alerts",
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "since"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runbook"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open the runbook",
+                    "url": "${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(\\w+)\\.md$",
+                      "result": {
+                        "text": "runbook: $1",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      }
     }
   ]
 }

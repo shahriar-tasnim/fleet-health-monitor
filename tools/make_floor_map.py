@@ -1,6 +1,7 @@
 """Write the "Fleet Floor Map" Grafana dashboard from the warehouse layouts.
 
     python tools/make_floor_map.py          # rewrites telemetry/grafana/dashboards/floor_map.json
+                                            # and the Active alerts panel in fleet.json
 
 The lanes, dock and stations drawn on the map come from fleet_sim/factory_map.layout(), the same
 plans the robots drive and the monitor uses for fault zones, for every layout in
@@ -239,6 +240,50 @@ def faults_panel():
     }
 
 
+def alerts_panel(panel_id, grid):
+    """Unacknowledged alerts from fleet_alerts (fleet_alert_unacked), newest first, with a link
+    to the runbook. The same panel is on Fleet Health (copied into fleet.json by --alerts)."""
+    return {
+        "id": panel_id, "type": "table", "title": "Active alerts (not acknowledged)",
+        "datasource": PROM, "gridPos": grid,
+        "description": "From fleet_alerts. Acknowledge with the Ack button on the ntfy "
+                       "notification or in the fleet control panel; that stops escalation.",
+        "targets": [{"refId": "A", "datasource": PROM, "instant": True, "range": False,
+                     "format": "table", "expr": "fleet_alert_unacked * 1000"}],
+        "transformations": [
+            {"id": "organize", "options": {
+                "excludeByName": {"Time": True, "__name__": True, "instance": True,
+                                  "job": True, "id": True},
+                "indexByName": {"severity": 0, "robot": 1, "fault": 2, "zone": 3,
+                                "layout": 4, "Value": 5, "escalations": 6, "runbook": 7},
+                "renameByName": {"Value": "since", "escalations": "reminders sent"}}},
+            {"id": "sortBy", "options": {"sort": [{"field": "since", "desc": True}]}}],
+        "fieldConfig": {
+            "defaults": {"noValue": "No unacknowledged alerts",
+                         "custom": {"align": "left", "cellOptions": {"type": "auto"}}},
+            "overrides": [
+                override("since", unit="dateTimeAsLocal"),
+                {"matcher": {"id": "byName", "options": "severity"},
+                 "properties": [
+                     {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+                     {"id": "custom.width", "value": 90},
+                     {"id": "mappings", "value": [{"type": "value", "options": {
+                         "critical": {"color": "red", "index": 0},
+                         "warning": {"color": "orange", "index": 1}}}]}]},
+                {"matcher": {"id": "byName", "options": "runbook"},
+                 "properties": [
+                     {"id": "links", "value": [{"title": "Open the runbook",
+                                                "url": "${__value.raw}",
+                                                "targetBlank": True}]},
+                     {"id": "mappings", "value": [{"type": "regex", "options": {
+                         "pattern": ".*/(\\w+)\\.md$",
+                         "result": {"text": "runbook: $1", "index": 0}}}]}]},
+            ]},
+        "options": {"showHeader": True, "cellHeight": "sm",
+                    "footer": {"show": False, "reducer": ["sum"], "fields": ""}},
+    }
+
+
 def legend_panel():
     colours = {"blue": "#5794F2", "green": "#73BF69", "orange": "#FF9830", "red": "#F2495C",
                "gray": "#8e8e8e"}
@@ -280,7 +325,8 @@ def dashboard():
         "links": [{"title": "Fleet Health", "type": "link", "url": f"/d/{HEALTH_UID}",
                    "icon": "dashboard", "tooltip": "State tiles, control panel, battery"}],
         "templating": {"list": [layout_variable()]},
-        "panels": [map_panel(), faults_panel(), legend_panel()],
+        "panels": [map_panel(), faults_panel(), legend_panel(),
+                   alerts_panel(4, {"h": 6, "w": 24, "x": 0, "y": 19})],
     }
 
 
@@ -288,6 +334,27 @@ def render():
     return json.dumps(dashboard(), indent=2, ensure_ascii=False) + "\n"
 
 
+HEALTH = OUT.parent / "fleet.json"
+HEALTH_ALERTS_GRID = {"h": 6, "w": 24, "x": 0, "y": 4}
+
+
+def health_with_alerts(health):
+    """Fleet Health with the Active alerts panel under the state tiles (added or refreshed)."""
+    title = alerts_panel(0, {})["title"]
+    panels = [p for p in health["panels"] if p.get("title") != title]
+    if len(panels) == len(health["panels"]):        # first time: make room under the tiles
+        for p in panels:
+            if p["gridPos"]["y"] >= HEALTH_ALERTS_GRID["y"]:
+                p["gridPos"]["y"] += HEALTH_ALERTS_GRID["h"]
+    panel = alerts_panel(100, dict(HEALTH_ALERTS_GRID))
+    panel.pop("id")
+    panels.insert(5, panel)
+    return dict(health, panels=panels)
+
+
 if __name__ == "__main__":
     OUT.write_text(render())
     print(f"wrote {OUT.relative_to(ROOT)}")
+    health = health_with_alerts(json.loads(HEALTH.read_text()))
+    HEALTH.write_text(json.dumps(health, indent=2, ensure_ascii=False) + "\n")
+    print(f"wrote {HEALTH.relative_to(ROOT)} (Active alerts panel)")

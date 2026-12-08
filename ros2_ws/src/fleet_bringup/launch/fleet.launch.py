@@ -36,6 +36,11 @@ def loop_route(i: int, count: int):
     return [c for point in loop for c in point]          # flatten for the ROS parameter
 
 
+def off_to_empty(value):
+    """Launch arguments cannot be empty: "off" stands for "none"."""
+    return "" if value.lower() in ("", "off") else value
+
+
 def make_nodes(context):
     count = int(LaunchConfiguration("robots").perform(context))
     viewer = LaunchConfiguration("viewer").perform(context).lower() == "true"
@@ -45,7 +50,7 @@ def make_nodes(context):
     models = os.path.join(get_package_share_directory("fleet_sim"), "models")
     robot_ids = [f"r{i}" for i in range(1, count + 1)]
     mqtt_host = LaunchConfiguration("mqtt_host").perform(context)
-    mqtt = {"mqtt_host": "" if mqtt_host.lower() in ("", "off") else mqtt_host,
+    mqtt = {"mqtt_host": off_to_empty(mqtt_host),
             "mqtt_port": int(LaunchConfiguration("mqtt_port").perform(context))}
     if world == "factory":
         fm.use(layout)                                   # checks the layout file, too
@@ -87,13 +92,31 @@ def make_nodes(context):
         # The fleet manager: makes orders, assigns them, sends robots to charge.
         nodes.append(Node(package="fleet_sim", executable="dispatcher", name="fleet_dispatcher",
                           parameters=[{"layout": layout}], output="screen"))
+    alerts_port = int(LaunchConfiguration("alerts_port").perform(context))
+    if LaunchConfiguration("alerts").perform(context).lower() == "true":
+        # Alerts to ntfy, the desktop and Grafana, with escalation (no account needed).
+        nodes.append(Node(
+            package="fleet_monitor", executable="fleet_alerts", name="fleet_alerts",
+            parameters=[{"layout": layout if world == "factory" else "",
+                         "port": alerts_port,
+                         "ntfy_url": off_to_empty(LaunchConfiguration("ntfy_url")
+                                                  .perform(context)),
+                         "ntfy_topic": LaunchConfiguration("ntfy_topic").perform(context),
+                         "ntfy_public_topic": off_to_empty(
+                             LaunchConfiguration("ntfy_public_topic").perform(context)),
+                         "desktop": LaunchConfiguration("desktop_alerts").perform(context)
+                         .lower() == "true",
+                         "escalate_after_s": float(LaunchConfiguration("escalate_after_s")
+                                                   .perform(context))}],
+            output="screen"))
     if LaunchConfiguration("control").perform(context).lower() == "true":
         # Operator buttons (E-stop, reset, test faults) at http://localhost:8001,
         # also shown inside the Grafana dashboard.
         nodes.append(Node(package="fleet_sim", executable="control_panel", name="fleet_control",
                           parameters=[{"layout": layout if world == "factory" else "",
                                        "port": int(LaunchConfiguration("control_port")
-                                                   .perform(context)), **mqtt}],
+                                                   .perform(context)),
+                                       "alerts_url": f"http://localhost:{alerts_port}", **mqtt}],
                           output="screen"))
     if viewer:
         # One window with the whole fleet; ring colour = health state.
@@ -126,5 +149,20 @@ def generate_launch_description():
                               description="MQTT broker for telemetry and layout switching "
                                           "(off: no MQTT)"),
         DeclareLaunchArgument("mqtt_port", default_value="1883", description="MQTT broker port"),
+        DeclareLaunchArgument("alerts", default_value="true",
+                              description="send alerts (ntfy, desktop, Grafana)"),
+        DeclareLaunchArgument("alerts_port", default_value="8002",
+                              description="alerts API port (Ack buttons, Grafana panel)"),
+        DeclareLaunchArgument("ntfy_url", default_value="http://localhost:8090",
+                              description="ntfy server for alerts (off: none)"),
+        DeclareLaunchArgument("ntfy_topic", default_value="fleet-alerts",
+                              description="ntfy topic to subscribe to"),
+        DeclareLaunchArgument("ntfy_public_topic", default_value="off",
+                              description="also send to public ntfy.sh on this topic "
+                                          "(anyone who knows it can read it)"),
+        DeclareLaunchArgument("desktop_alerts", default_value="true",
+                              description="desktop notifications for alerts"),
+        DeclareLaunchArgument("escalate_after_s", default_value="300",
+                              description="resend an unacknowledged critical alert after"),
         OpaqueFunction(function=make_nodes),
     ])

@@ -67,3 +67,54 @@ def test_request_layout_refuses_when_it_cannot_switch():
     p = panel(service_state=None)
     assert "fleet_layout service is not running" in ControlPanel.request_layout(p, "cross_dock")
     assert p.mqtt.sent == []
+
+
+def fake_alerts_service():
+    """A stand-in for fleet_alerts' HTTP API on a free localhost port."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    acked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, code, body):
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self.reply(200, {"active": [{"id": 1, "robot": "r4", "fault": "ESTOP"}]})
+
+        def do_POST(self):
+            acked.append(self.path)
+            if self.path.startswith("/alerts/1/"):
+                self.reply(200, {"ok": True, "message": "acknowledged r4 ESTOP (alert 1)"})
+            else:
+                self.reply(404, {"ok": False, "message": "no alert 7"})
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}", acked
+
+
+def test_alerts_and_ack_go_to_fleet_alerts():
+    server, url, acked = fake_alerts_service()
+    try:
+        p = SimpleNamespace(alerts_url=url)
+        assert ControlPanel.alerts(p) == [{"id": 1, "robot": "r4", "fault": "ESTOP"}]
+        assert ControlPanel.ack_alert(p, 1) == "acknowledged r4 ESTOP (alert 1)"
+        assert acked == ["/alerts/1/ack?by=grafana"]
+        assert ControlPanel.ack_alert(p, 7) == "no alert 7"
+    finally:
+        server.shutdown()
+
+
+def test_alerts_when_fleet_alerts_is_off_or_down():
+    assert ControlPanel.alerts(SimpleNamespace(alerts_url="")) is None
+    assert ControlPanel.ack_alert(SimpleNamespace(alerts_url=""), 1) == "alerts are off"
+    down = SimpleNamespace(alerts_url="http://127.0.0.1:9")
+    assert ControlPanel.alerts(down) is None
+    assert "not reachable" in ControlPanel.ack_alert(down, 1)

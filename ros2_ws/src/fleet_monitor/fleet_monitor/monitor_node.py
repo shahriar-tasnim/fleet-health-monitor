@@ -118,7 +118,7 @@ class MonitorNode(Node):
         zone = self.zone(event.robot_id)
         self.get_logger().info(f"{event.robot_id}: {event.old_state.value} -> "
                                f"{event.new_state.value} ({fault} {event.detail}) at {zone}")
-        self.event_pub.publish(event_to_msg(event))
+        self.event_pub.publish(event_to_msg(event, zone))
         if self.metrics is not None:
             self.metrics.count_event(event, zone)
         if self.mqtt is not None:

@@ -27,7 +27,7 @@ def heartbeat_from_msg(msg: Heartbeat) -> fleet_core.Heartbeat:
     )
 
 
-def event_to_msg(event: fleet_core.HealthEvent) -> HealthEvent:
+def event_to_msg(event: fleet_core.HealthEvent, zone: str = "") -> HealthEvent:
     msg = HealthEvent()
     msg.stamp = sec_to_time(event.stamp, type(msg.stamp))
     msg.robot_id = event.robot_id
@@ -35,6 +35,7 @@ def event_to_msg(event: fleet_core.HealthEvent) -> HealthEvent:
     msg.new_state = event.new_state.value
     msg.fault = event.fault.value if event.fault else ""
     msg.detail = event.detail
+    msg.zone = zone
     return msg
 
 

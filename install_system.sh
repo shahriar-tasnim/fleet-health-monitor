@@ -8,7 +8,7 @@ sudo apt install -y \
   python3-venv python3-pip \
   ros-dev-tools \
   ros-jazzy-launch-testing ros-jazzy-launch-testing-ament-cmake \
-  mosquitto-clients \
+  mosquitto-clients libnotify-bin \
   docker.io docker-compose-v2 \
   libgl1 libglfw3
 

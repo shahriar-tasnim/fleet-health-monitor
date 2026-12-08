@@ -6,3 +6,6 @@ scrape_configs:
   - job_name: fleet_monitor
     static_configs:
       - targets: ["host.docker.internal:8000"]
+  - job_name: fleet_alerts
+    static_configs:
+      - targets: ["host.docker.internal:8002"]

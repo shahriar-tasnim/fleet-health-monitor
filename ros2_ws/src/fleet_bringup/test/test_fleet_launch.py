@@ -22,9 +22,9 @@ def generate_test_description():
     fleet = launch.actions.IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(
             get_package_share_directory("fleet_bringup"), "launch", "fleet.launch.py")),
-        # No ports and no MQTT: the test can run beside a fleet that is already up.
+        # No ports, no MQTT, no alerts: the test can run beside a fleet that is already up.
         launch_arguments={"robots": "3", "metrics_port": "0", "control": "false",
-                          "mqtt_host": "off"}.items(),
+                          "mqtt_host": "off", "alerts": "false"}.items(),
     )
     return launch.LaunchDescription([fleet, launch_testing.actions.ReadyToTest()])
 
