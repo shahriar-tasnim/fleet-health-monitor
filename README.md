@@ -32,6 +32,9 @@ another robot and the others drive round it.
 - **Traffic jams handled.** Robots that are healthy but not getting anywhere are caught
   (NO_PROGRESS, JAM), merge points are one robot at a time, and a jam that lasts takes its
   robot out of service so the others drive round it. Waiting robots get a ring on the map.
+- **Smarter dispatch and charging.** Free robots and waiting orders are matched fleet-wide,
+  rush orders go first, a robot only takes a job it can finish above a 20% battery reserve,
+  and charging is staggered so the fleet never runs low at once.
 - **Runbooks** for every fault, written from real injection sessions.
 
 ## Architecture
@@ -222,6 +225,38 @@ On the floor map a robot that has waited more than 3 s for another one gets a ye
 Metrics on `localhost:8000/metrics`: `jam_events_total{zone}`, `robot_blocked_s{robot}`
 (waiting right now) and `robot_blocked_seconds_total{robot}`. Launch options:
 `no_progress_s:=20`, `jam_s:=15`, `jam_fault_s:=60` (0 = never fault a jammed robot).
+
+## Dispatch and charging
+
+Every half second the dispatcher (`fleet_sim/dispatch.py`, no ROS) matches the free robots
+and the waiting orders fleet-wide, cheapest pair first. A pair costs the drive to the
+pickup, minus 0.1 m for every second the order has waited, minus 15 m for a rush order
+(about one in ten), plus 3 m for every robot already heading to that pickup.
+
+- **Battery check.** A robot only takes an order if its battery after the job and the drive
+  back to the dock stays above 20%. Each robot's drain rate is measured from its own
+  reports while it drives.
+- **Charge scheduling.** A robot charges when no waiting order is safe for it, or below
+  45%. When the dock is idle, the lowest robot in the fleet tops up early (below 65%), so
+  charging is spread out instead of everyone running low together.
+- **V1 rules kept** for comparison: `ros2 run fleet_sim dispatcher --ros-args -p policy:=v1`
+  (nearest pickup, charge below 50%). The fleet launch uses v2.
+
+Benchmark: `python -m fleet_sim.benchmark` (in `ros2_ws/src/fleet_sim`) runs both policies
+on every layout, 10 robots, 30 minutes, seeds 1 to 6, on a simple fleet model: the real
+dispatcher, robots driving the layout's routes at 0.44 m/s, 3 s to load or unload, one robot
+per station, battery drain and charging as in the sim, but no traffic between robots. The
+model is for comparing policies on the same orders; MuJoCo runs are slower in absolute terms.
+Results in [`results/dispatch_benchmark.csv`](results/dispatch_benchmark.csv), averaged:
+
+| Layout | Deliveries per 10 min (V1 → V2) | Mean order lead time | Rush order lead time | Lowest battery |
+| --- | --- | --- | --- | --- |
+| factory_loop | 87.4 → 95.4 (+9%) | 205 → 188 s | 209 → 93 s | 4.9 → 12.3% |
+| cross_dock | 97.8 → 103.7 (+6%) | 186 → 176 s | 186 → 78 s | 14.8 → 20.4% |
+| narrow_aisle | 126.0 → 139.8 (+11%) | 146 → 131 s | 148 → 57 s | 13.2 → 20.8% |
+
+The trade-off: the slowest order waits longer with V2 (worst case 445 s against 345 s in the
+factory), because distance now counts for more than age.
 
 ## Faults
 
