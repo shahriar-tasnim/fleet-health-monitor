@@ -66,7 +66,7 @@
       "id": 1,
       "type": "xychart",
       "pluginVersion": "13.2.7",
-      "title": "Floor map: $layout (dots: robots now, trails: last 2 min)",
+      "title": "Floor map: $layout (dots: robots now, trails: last 2 min, yellow ring: waiting for another robot)",
       "datasource": {
         "type": "datasource",
         "uid": "-- Mixed --"
@@ -182,6 +182,19 @@
           "range": false,
           "interval": "2s",
           "legendFormat": "{{robot}}"
+        },
+        {
+          "refId": "L",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (robot) ((robot_y_m and on (robot) robot_blocked_s > 3) or on (robot) (robot_y_m * 0 + -100))",
+          "format": "table",
+          "instant": true,
+          "range": false,
+          "interval": "2s",
+          "legendFormat": "{{robot}}"
         }
       ],
       "transformations": [
@@ -220,7 +233,7 @@
           "options": {},
           "filter": {
             "id": "byRefId",
-            "options": "/^(G|H|I)$/"
+            "options": "/^(G|H|I|L)$/"
           }
         },
         {
@@ -232,7 +245,8 @@
               "Value #F": "state",
               "Value #G": "x",
               "Value #H": "y",
-              "Value #I": "state"
+              "Value #I": "state",
+              "Value #L": "y_blocked"
             }
           }
         }
@@ -364,6 +378,29 @@
               "matcher": {
                 "id": "byName",
                 "options": "state"
+              }
+            }
+          },
+          {
+            "name": {
+              "fixed": "blocked"
+            },
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 0
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "x"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "y_blocked"
               }
             }
           }
@@ -507,6 +544,26 @@
           },
           {
             "matcher": {
+              "id": "byName",
+              "options": "y_blocked"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": -5.0
+              },
+              {
+                "id": "max",
+                "value": 5.0
+              },
+              {
+                "id": "unit",
+                "value": "lengthm"
+              }
+            ]
+          },
+          {
+            "matcher": {
               "id": "byFrameRefID",
               "options": "A"
             },
@@ -597,7 +654,7 @@
           {
             "matcher": {
               "id": "byFrameRefID",
-              "options": "merge-G-H-I"
+              "options": "merge-G-H-I-L"
             },
             "properties": [
               {
@@ -607,6 +664,33 @@
               {
                 "id": "custom.fillOpacity",
                 "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "y_blocked"
+            },
+            "properties": [
+              {
+                "id": "custom.pointSize.fixed",
+                "value": 34
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FADE2A"
+                }
               }
             ]
           }
@@ -700,7 +784,7 @@
       },
       "options": {
         "mode": "html",
-        "content": "<div style=\"line-height:1.7\"><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#5794F2;margin-right:8px\"></span>UNKNOWN</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#73BF69;margin-right:8px\"></span>HEALTHY</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#FF9830;margin-right:8px\"></span>DEGRADED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#F2495C;margin-right:8px\"></span>FAULTED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#8e8e8e;margin-right:8px\"></span>OFFLINE</div><p style=\"margin-top:8px\">Thick grey: the one-way AMR loop (counter-clockwise) and the two-way aisles across it; thin: the charging dock; squares: stations and pads. The map shows the active warehouse layout (change it in the Fleet Health control panel). Hover a dot for the robot.</p><p><a href=\"/d/fleet-health\">Back to Fleet Health</a></p></div>"
+        "content": "<div style=\"line-height:1.7\"><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#5794F2;margin-right:8px\"></span>UNKNOWN</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#73BF69;margin-right:8px\"></span>HEALTHY</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#FF9830;margin-right:8px\"></span>DEGRADED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#F2495C;margin-right:8px\"></span>FAULTED</div><div><span style=\"display:inline-block;width:12px;height:12px;border-radius:6px;background:#8e8e8e;margin-right:8px\"></span>OFFLINE</div><p style=\"margin-top:8px\">Thick grey: the one-way AMR loop (counter-clockwise) and the two-way aisles across it; thin: the charging dock; squares: stations and pads. The map shows the active warehouse layout (change it in the Fleet Health control panel). A yellow ring: the robot has been waiting for another robot for over 3 s (a queue, or its turn at a merge point). Hover a dot for the robot.</p><p><a href=\"/d/fleet-health\">Back to Fleet Health</a></p></div>"
       }
     },
     {

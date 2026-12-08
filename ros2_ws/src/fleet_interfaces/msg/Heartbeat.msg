@@ -7,3 +7,5 @@ float64 sensor_value            # range reading in metres; float64 so "bit-ident
 bool motion_commanded           # true while the robot is told to drive
 int64 encoder_ticks             # wheel encoder count
 bool estop                      # true while the E-stop is pressed
+float32 route_remaining_m       # drive left to its destination (m); -1 = nowhere to go
+string blocked_by               # the robot it is waiting for, or empty

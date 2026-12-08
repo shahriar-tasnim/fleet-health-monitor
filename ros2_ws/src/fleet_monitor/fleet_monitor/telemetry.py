@@ -9,6 +9,10 @@ Prometheus scrapes http://<host>:8000/metrics:
     fault_events_total{fault,zone} faults raised since the monitor started, by where the robot
                                    was (fleet_sim.factory_map.zone)
     fleet_layout_info{layout}      1 for the warehouse layout the fleet is running on
+    jam_events_total{zone}         traffic jams (JAM raised) since the monitor started
+    robot_blocked_s{robot}         how long it has been waiting for another robot right now
+    robot_blocked_seconds_total{robot}
+                                   seconds spent waiting for other robots since the start
 
 MQTT gets one retained JSON message per robot on fleet/<robot_id>/state every second, and
 every health change on fleet/events.
@@ -33,6 +37,7 @@ def fleet_rows(monitor):
             "battery_pct": None if hb is None else round(float(hb.battery_pct), 1),
             "active_faults": sorted(f.value for f in h.active_faults),
             "latched_faults": sorted(f.value for f in h.latched_faults),
+            "blocked_s": round(h.blocked_s(), 1),
         })
     return rows
 
@@ -93,9 +98,19 @@ class MetricsExporter:
         self.faults = Counter("fault_events", "Faults raised since the monitor started",
                               ["fault", "zone"], registry=self.registry)
         # Show zeros from the start, so increase() sees the first fault in every zone.
-        for fault in ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP"):
+        self.jams = Counter("jam_events", "Traffic jams (JAM raised) since the monitor started",
+                            ["zone"], registry=self.registry)
+        self.blocked = Gauge("robot_blocked_s", "How long it has been waiting for another "
+                             "robot right now (s)", ["robot"], registry=self.registry)
+        self.blocked_total = Counter("robot_blocked_seconds", "Seconds spent waiting for "
+                                     "other robots", ["robot"], registry=self.registry)
+        self.last_blocked = {}            # robot -> blocked_s at the last update
+        for fault in ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP",
+                      "NO_PROGRESS", "JAM"):
             for zone in zones:
                 self.faults.labels(fault=fault, zone=zone)
+        for zone in zones:
+            self.jams.labels(zone=zone)
         if port:
             start_http_server(port, registry=self.registry)
 
@@ -106,6 +121,13 @@ class MetricsExporter:
             self.state.labels(robot=row["robot"]).set(STATE_CODE[row["state"]])
             if row["battery_pct"] is not None:
                 self.battery.labels(robot=row["robot"]).set(row["battery_pct"])
+            blocked = row.get("blocked_s", 0.0)
+            self.blocked.labels(robot=row["robot"]).set(blocked)
+            before = self.last_blocked.get(row["robot"], 0.0)
+            # Still the same wait: count the time since the last update; a new wait: all of it.
+            self.blocked_total.labels(robot=row["robot"]).inc(
+                blocked - before if blocked >= before else blocked)
+            self.last_blocked[row["robot"]] = blocked
 
     def update_poses(self, poses):
         """poses: {robot_id: (x, y, yaw)}."""
@@ -117,6 +139,8 @@ class MetricsExporter:
     def count_event(self, event, zone="UNKNOWN"):
         if event.fault is not None and event.detail == "raised":
             self.faults.labels(fault=event.fault.value, zone=zone).inc()
+            if event.fault.value == "JAM":
+                self.jams.labels(zone=zone).inc()
 
     def text(self):
         from prometheus_client import generate_latest

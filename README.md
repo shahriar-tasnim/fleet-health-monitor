@@ -29,6 +29,9 @@ another robot and the others drive round it.
 - **Alerts with escalation, no accounts.** A critical fault is pushed at once to a
   self-hosted ntfy server (phone app or browser) and as a desktop notification; if nobody
   acknowledges it, it comes back louder every 5 minutes. Ack from the phone or from Grafana.
+- **Traffic jams handled.** Robots that are healthy but not getting anywhere are caught
+  (NO_PROGRESS, JAM), merge points are one robot at a time, and a jam that lasts takes its
+  robot out of service so the others drive round it. Waiting robots get a ring on the map.
 - **Runbooks** for every fault, written from real injection sessions.
 
 ## Architecture
@@ -51,6 +54,7 @@ flowchart LR
 
   R -- "/fleet/heartbeat 2 Hz" --> M
   R -- "/fleet/pose" --> R
+  R -- "/fleet/zone_claims" --> R
   R -- "/fleet/pose" --> V
   R -- "/fleet/task_status" --> D
   D -- "/fleet/task" --> R
@@ -76,7 +80,7 @@ wrap it:
 
 | Package | What is in it |
 |---|---|
-| `fleet_interfaces` | Messages and services: Heartbeat, HealthEvent, FleetSummary, Task, ClearFault, InjectFault |
+| `fleet_interfaces` | Messages and services: Heartbeat, HealthEvent, FleetSummary, Task, ZoneClaim, ClearFault, InjectFault |
 | `fleet_monitor` | The monitor node, Prometheus and MQTT export, the alerts node (ntfy and desktop) |
 | `fleet_sim` | MuJoCo robots, factory map, dispatcher, fault injector, control panel, fleet viewer |
 | `fleet_bringup` | `fleet.launch.py` and the launch test |
@@ -126,7 +130,8 @@ Launch options: `robots:=N` (default 3), `viewer:=true`, `layout:=<name>` (see
 [warehouse layouts](#warehouse-layouts)), `jobs:=false` (robots just drive round the lane),
 `control:=false` (no control panel), `world:=arena` (the small test arena),
 `metrics_port:=`, `control_port:=`, `mqtt_host:=` / `mqtt_port:=` (`mqtt_host:=off` for none).
-Alert options are listed under [alerts](#alerts).
+Alert options are listed under [alerts](#alerts), traffic options under
+[traffic](#traffic-jams-and-merge-points).
 
 ## Warehouse layouts
 
@@ -162,7 +167,8 @@ zones, MuJoCo scene and floor map all come from that file; `factory_loop` keeps 
 hand-made scene. Robots take the shortest drive on the graph. In a two-way aisle they keep
 left of the centre line (the loop runs counter-clockwise, so every turn into or out of an
 aisle is a left turn and keeping left means those turns never cross), never U-turn, and
-wait 1 m before the loop until loop traffic has passed. To add a layout, copy one of the
+wait 1 m before the loop for their turn at the merge point (see
+[traffic](#traffic-jams-and-merge-points)). To add a layout, copy one of the
 files, run `python tools/make_floor_map.py`, and `python -m pytest ros2_ws/src/fleet_sim/test`
 checks that every station and pad can be reached.
 
@@ -172,9 +178,50 @@ starts it again with `layout:=name` and keeps the state on `fleet/layout/active`
 The monitor exports the active layout as `fleet_layout_info{layout}`, which the floor map
 reads.
 
-Known limits (deadlock handling is planned for a later phase): in `narrow_aisle` robots
-sometimes wait several seconds at an aisle mouth or queue for the dock, and the fleet starts
-over on a switch (orders in progress are dropped, batteries start full again).
+Known limits: the fleet starts over on a switch (orders in progress are dropped, batteries
+start full again). Traffic at merge points and jams: see [traffic](#traffic-jams-and-merge-points).
+
+## Traffic: jams and merge points
+
+![Fleet Floor Map: a queue of robots behind r3, each ringed in yellow while it waits](docs/traffic_jam_rings.png)
+
+Robots can be perfectly healthy and still get nowhere: queued behind a robot that is
+waiting for something, or two robots each waiting for the other. The monitor catches that,
+and the fleet clears it by itself.
+
+- **NO_PROGRESS** (warning, DEGRADED): a robot with somewhere to go (a pickup, drop-off or
+  pad) whose route distance has not shrunk by 0.3 m for 20 s, even with no motor command.
+  Every heartbeat carries the robot's remaining route (`route_remaining_m`).
+- **JAM** (critical, DEGRADED): two or more robots have been waiting 15 s behind one robot
+  that is not moving, or robots wait for each other in a circle (a deadlock). Each waiting
+  robot says whom it waits for (`blocked_by` in the heartbeat: the robot just ahead, or the
+  robot whose turn it is at a merge point), and the monitor follows those links to the robot
+  at the front: the JAM is raised on that one, with its zone and layout, and the log names
+  the queue (`r3: ... (JAM raised) at CNC-2, queued behind it: r1 r2`).
+- **Recovery.** The robot at the front is nudged when the JAM is raised and every 20 s
+  after: it forgets the pass it planned, drives on round the loop if it has gone past its
+  stop, gives up its merge claim, and backs off a little if there is room behind it. If the
+  JAM is still there after 60 s, it is latched: the robot goes FAULTED and stands still, its
+  order goes to another robot, the others drive round it, and an operator presses RESET
+  (see the [JAM runbook](docs/runbooks/jam.md)).
+- **Merge points are one robot at a time.** The dock exit and both ends of every aisle are
+  zones (plus any `reserve:` nodes in a layout file). A robot claims the zone 1.8 m before it
+  and enters only when nobody is inside and nobody claimed it earlier; otherwise it waits at
+  the edge (first come, first served; robots tell each other on `/fleet/zone_claims`). This
+  replaced "loop traffic always goes first", so robots waiting at an aisle exit or the dock
+  exit get their turn.
+- **The PACK-2 bug** is fixed: a robot passing a broken robot never pulls out past its own
+  station (it stops there first), and if a pass ever does carry it beyond its stop it drives
+  on round the loop instead of turning back against the one-way lane.
+- **Obstacle test fault**: the **Obstacle** button in the control panel (or
+  `ros2 run fleet_sim inject_fault r3 OBSTACLE`) puts something in front of a robot: it waits,
+  nothing is broken, and the robots behind it queue up, which is how the jam handling was
+  tested live.
+
+On the floor map a robot that has waited more than 3 s for another one gets a yellow ring.
+Metrics on `localhost:8000/metrics`: `jam_events_total{zone}`, `robot_blocked_s{robot}`
+(waiting right now) and `robot_blocked_seconds_total{robot}`. Launch options:
+`no_progress_s:=20`, `jam_s:=15`, `jam_fault_s:=60` (0 = never fault a jammed robot).
 
 ## Faults
 
@@ -185,6 +232,8 @@ over on a switch (orders in progress are dropped, batteries start full again).
 | MOTOR_STALL | motion commanded, encoders still for 2.0 s | FAULTED | yes | operator clear | [motor_stall.md](docs/runbooks/motor_stall.md) |
 | LOW_BATTERY | battery below 20 % | DEGRADED | no | above 25 % | [low_battery.md](docs/runbooks/low_battery.md) |
 | ESTOP | robot reports its E-stop pressed | FAULTED | yes | operator clear, once released | [estop.md](docs/runbooks/estop.md) |
+| NO_PROGRESS | has somewhere to go, route not 0.3 m shorter for 20 s | DEGRADED | no | gets closer | [no_progress.md](docs/runbooks/no_progress.md) |
+| JAM | 2+ robots waiting 15 s behind it while it stands still, or a deadlock | DEGRADED, FAULTED after 60 s | after 60 s | queue moves on; operator clear once latched | [jam.md](docs/runbooks/jam.md) |
 
 State priority: a latched fault makes a robot FAULTED, then a timeout makes it OFFLINE, then
 any other fault makes it DEGRADED. A robot that has never sent a heartbeat is UNKNOWN.
@@ -222,7 +271,8 @@ State tiles, the fleet control panel (health, job, battery and buttons for every
 health timeline per robot, battery levels and faults raised per 30 s. Prometheus metrics on
 `localhost:8000/metrics`: `fleet_robots{state}`, `robot_state{robot}`,
 `robot_battery_pct{robot}`, `robot_x_m{robot}`, `robot_y_m{robot}`, `robot_yaw_rad{robot}`,
-`fault_events_total{fault,zone}`, `fleet_layout_info{layout}`; and from the alerts node on
+`fault_events_total{fault,zone}`, `fleet_layout_info{layout}`, `jam_events_total{zone}`,
+`robot_blocked_s{robot}`, `robot_blocked_seconds_total{robot}`; and from the alerts node on
 `localhost:8002/metrics`: `fleet_alert_unacked{robot,fault,severity,zone,layout,runbook}`
 (value: when it was raised) and `fleet_alerts_sent_total{kind}`. MQTT: one retained JSON message per robot on
 `fleet/<id>/state` every second, and every health change (with its zone) on `fleet/events`.
@@ -250,8 +300,8 @@ no email, no phone number, no account anywhere.
 
 | Fault | What happens |
 |---|---|
-| ESTOP, MOTOR_STALL, HEARTBEAT_TIMEOUT (offline) | **critical**: sent at once. Not acknowledged after 5 min, it is sent again as urgent (ntfy top priority, critical desktop notification), and again every 5 min, up to 6 reminders |
-| LOW_BATTERY, SENSOR_FREEZE | **warning**: collected for 60 s and sent as one message; never escalates |
+| ESTOP, MOTOR_STALL, HEARTBEAT_TIMEOUT (offline), JAM | **critical**: sent at once. Not acknowledged after 5 min, it is sent again as urgent (ntfy top priority, critical desktop notification), and again every 5 min, up to 6 reminders |
+| LOW_BATTERY, SENSOR_FREEZE, NO_PROGRESS | **warning**: collected for 60 s and sent as one message; never escalates |
 | any fault cleared | a "Resolved" message (only if the alert had been sent) |
 
 Every alert says which robot, the fault, the zone it was in, the layout, the time and a link
@@ -370,22 +420,26 @@ Useful extras:
 
 ```bash
 ros2 run fleet_sim inject_fault r3 MOTOR_STALL        # break a robot (add "off" to fix)
+ros2 run fleet_sim inject_fault r3 OBSTACLE           # block a robot: watch the jam handling
 curl localhost:8002/alerts                            # open alerts as JSON
+curl -s localhost:8000/metrics | grep robot_blocked_s # who is waiting for another robot
 cd telemetry && docker compose down && cd ..          # stop the dashboards
 ```
 
 ## Tests and quality
 
 ```bash
-cd fleet_core && python -m pytest -q --cov=fleet_core && cd ..   # 44 tests, 99 % coverage
+cd fleet_core && python -m pytest -q --cov=fleet_core && cd ..   # 62 tests, 98 % coverage
 cd ros2_ws && ROS_DOMAIN_ID=99 python -m colcon test && python -m colcon test-result
 ruff check .                                              # lint, settings in ruff.toml
 ```
 
-- `fleet_core`: 44 unit tests, **99 % line coverage**.
-- ROS workspace: 137 tests, including the alerts node with fake channels (escalation, ack
-  over HTTP, resolved, metrics), the ntfy and desktop channels, including real-physics tests (a robot delivers a part, passes a
-  broken robot), checks that every layout is drivable and its scene compiles, a launch test
+- `fleet_core`: 62 unit tests, **98 % line coverage**, including NO_PROGRESS and JAM
+  (queues, deadlocks, the 60 s latch).
+- ROS workspace: 162 tests, including the alerts node with fake channels (escalation, ack
+  over HTTP, resolved, metrics), the ntfy and desktop channels, real-physics tests (a robot
+  delivers a part, passes a broken robot, the PACK-2 overshoot case, two robots meeting at
+  the dock exit and at an aisle exit), merge-zone rules, checks that every layout is drivable and its scene compiles, a launch test
   that brings up the whole fleet, injects faults and checks the events, and a switch test
   that restarts a real fleet through every layout and waits for all robots HEALTHY.
 - CI on every push ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): lint and core

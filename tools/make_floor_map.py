@@ -37,9 +37,11 @@ HEALTH_UID = "fleet-health"
 PROM = {"type": "prometheus", "uid": "prometheus"}
 TESTDATA = {"type": "grafana-testdata-datasource", "uid": "testdata"}
 # refIds of the frames the map panel ends up with, in order (merged frames are named merge-...).
-FRAMES = ["merge-G-H-I", "merge-D-E-F", "A", "B", "C"]
+FRAMES = ["merge-G-H-I-L", "merge-D-E-F", "A", "B", "C"]
 LAYOUTS = fm.available()
 SAMPLE_M = 0.08               # spacing of the dots that draw a lane
+BLOCKED_S = 3                 # a robot waiting this long for another one gets a yellow ring
+OFF_MAP = -100                # where the ring goes when it is not waiting (outside the axes)
 # Axes: the walls of the largest hall (inside faces, metres).
 _HALLS = [fm.load(n)["hall"] for n in LAYOUTS]
 HALL_X = (min(h[0] for h in _HALLS), max(h[1] for h in _HALLS))
@@ -120,7 +122,7 @@ def override(field, **props):
 def rename():
     """Prometheus value columns -> x, y, state, like the CSV frames."""
     names = {"Value #D": "x", "Value #E": "y", "Value #F": "state",
-             "Value #G": "x", "Value #H": "y", "Value #I": "state"}
+             "Value #G": "x", "Value #H": "y", "Value #I": "state", "Value #L": "y_blocked"}
     return {"id": "organize", "options": {"renameByName": names}}
 
 
@@ -152,23 +154,30 @@ def map_panel():
         prom_target("G", "robot_x_m", instant=True),
         prom_target("H", "robot_y_m", instant=True),
         prom_target("I", "robot_state", instant=True),
+        # The robot's y while it waits for another robot, else off the map: the ring series.
+        # (Always one row per robot, so the frame never disappears and the series keep
+        # their frame numbers.)
+        prom_target("L", f"(robot_y_m and on (robot) robot_blocked_s > {BLOCKED_S}) or on (robot) "
+                         f"(robot_y_m * 0 + {OFF_MAP})", instant=True),
     ]
     looks = [
         override("x", min=HALL_X[0], max=HALL_X[1], unit="lengthm"),
         override("y", min=HALL_Y[0], max=HALL_Y[1], unit="lengthm"),
         override("state", mappings=state_mappings()),
+        override("y_blocked", min=HALL_Y[0], max=HALL_Y[1], unit="lengthm"),
     ]
     return {
         "id": 1, "type": "xychart",
         # Without pluginVersion Grafana treats the options as the pre-11.1 XY chart and
         # "migrates" them away (the panel then says No data).
         "pluginVersion": "13.2.7",
-        "title": "Floor map: $layout (dots: robots now, trails: last 2 min)",
+        "title": "Floor map: $layout (dots: robots now, trails: last 2 min, "
+                 "yellow ring: waiting for another robot)",
         "datasource": {"type": "datasource", "uid": "-- Mixed --"},
         "gridPos": {"h": 19, "w": 17, "x": 0, "y": 0},
         "targets": targets,
         "transformations": [only_active_layout(), merge(["D", "E", "F"]),
-                            merge(["G", "H", "I"]), rename()],
+                            merge(["G", "H", "I", "L"]), rename()],
         "options": {
             "mapping": "manual",
             "series": [
@@ -176,7 +185,8 @@ def map_panel():
                 series("dock", FRAMES.index("B"), "x", "y"),
                 series("stations", FRAMES.index("C"), "x", "y"),
                 series("trail", FRAMES.index("merge-D-E-F"), "x", "y", color="state"),
-                series("robots", FRAMES.index("merge-G-H-I"), "x", "y", color="state"),
+                series("robots", FRAMES.index("merge-G-H-I-L"), "x", "y", color="state"),
+                series("blocked", FRAMES.index("merge-G-H-I-L"), "x", "y_blocked"),
             ],
             "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"},
             "tooltip": {"mode": "single", "sort": "none"},
@@ -210,9 +220,15 @@ def series_looks():
         {"matcher": {"id": "byFrameRefID", "options": "merge-D-E-F"},
          "properties": [{"id": "custom.pointSize.fixed", "value": 4},
                         {"id": "custom.fillOpacity", "value": 35}]},
-        {"matcher": {"id": "byFrameRefID", "options": "merge-G-H-I"},
+        {"matcher": {"id": "byFrameRefID", "options": "merge-G-H-I-L"},
          "properties": [{"id": "custom.pointSize.fixed", "value": 20},
                         {"id": "custom.fillOpacity", "value": 100}]},
+        # The ring: a bigger hollow yellow circle round a robot that is waiting.
+        {"matcher": {"id": "byName", "options": "y_blocked"},
+         "properties": [{"id": "custom.pointSize.fixed", "value": 34},
+                        {"id": "custom.fillOpacity", "value": 0},
+                        {"id": "custom.lineWidth", "value": 3},
+                        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#FADE2A"}}]},
     ]
 
 
@@ -297,8 +313,9 @@ def legend_panel():
             f'<div style="line-height:1.7">{rows}<p style="margin-top:8px">Thick grey: the '
             'one-way AMR loop (counter-clockwise) and the two-way aisles across it; thin: the '
             'charging dock; squares: stations and pads. The map shows the active warehouse '
-            'layout (change it in the Fleet Health control panel). Hover a dot for the '
-            'robot.</p>'
+            'layout (change it in the Fleet Health control panel). A yellow ring: the robot '
+            f'has been waiting for another robot for over {BLOCKED_S} s (a queue, or its turn '
+            'at a merge point). Hover a dot for the robot.</p>'
             f'<p><a href="/d/{HEALTH_UID}">Back to Fleet Health</a></p></div>')},
     }
 

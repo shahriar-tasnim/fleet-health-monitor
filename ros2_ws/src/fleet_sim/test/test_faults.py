@@ -86,3 +86,13 @@ def test_lost_robot_carrying_a_part_is_replaced_and_told_on_return():
     assert "reconnected" in d.on_status("r1", "to_dropoff", task.task_id, True, "SE", 89.0, 9.0)[0]
     send, _ = d.tick(9.5)
     assert ("r1", send[0][1]) == send[0] and send[0][1].kind == "cancel"
+
+
+def test_an_obstacle_stops_the_robot_without_breaking_anything():
+    f = FaultInjector()
+    ok, _ = f.set("OBSTACLE", True)
+    assert ok and f.obstacle
+    assert f.wheels(8.0, 8.0) == (8.0, 8.0, True)      # motors fine: robot_node sees it ahead
+    assert not f.estop and not f.silent
+    f.set("OBSTACLE", False)
+    assert not f.obstacle

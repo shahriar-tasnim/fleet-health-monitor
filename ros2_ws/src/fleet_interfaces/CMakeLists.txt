@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/HealthEvent.msg"
   "msg/Task.msg"
   "msg/TaskStatus.msg"
+  "msg/ZoneClaim.msg"
   "srv/ClearFault.srv"
   "srv/InjectFault.srv"
   DEPENDENCIES builtin_interfaces

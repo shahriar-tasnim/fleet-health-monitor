@@ -3,10 +3,10 @@
 No ROS, no network: AlertManager takes events and the time, and returns Notifications for
 channels (ntfy, desktop, ...) to send. Time is always passed in, so tests need no clock.
 
-    critical  ESTOP, MOTOR_STALL, HEARTBEAT_TIMEOUT (robot OFFLINE): sent at once. If nobody
+    critical  ESTOP, MOTOR_STALL, HEARTBEAT_TIMEOUT (robot OFFLINE), JAM: sent at once. If nobody
               acknowledges it within escalate_after_s, it is sent again at the most urgent
               priority, then every repeat_s, at most max_escalations times.
-    warning   LOW_BATTERY, SENSOR_FREEZE: collected for batch_s and sent as one message,
+    warning   LOW_BATTERY, SENSOR_FREEZE, NO_PROGRESS: collected for batch_s and sent as one message,
               never escalated.
 
 The same fault on the same robot is one alert while it lasts (deduplicated). A warning that
@@ -25,8 +25,10 @@ SEVERITY = {
     "ESTOP": CRITICAL,
     "MOTOR_STALL": CRITICAL,
     "HEARTBEAT_TIMEOUT": CRITICAL,
+    "JAM": CRITICAL,
     "LOW_BATTERY": WARNING,
     "SENSOR_FREEZE": WARNING,
+    "NO_PROGRESS": WARNING,
 }
 
 # What the fault means, in words a person reads on a phone.
@@ -36,6 +38,8 @@ DESCRIPTION = {
     "HEARTBEAT_TIMEOUT": "robot offline (no heartbeat)",
     "LOW_BATTERY": "battery low",
     "SENSOR_FREEZE": "sensor frozen",
+    "JAM": "traffic jam: robots stuck behind it",
+    "NO_PROGRESS": "not getting closer to its destination",
 }
 
 # ntfy priorities: 1 min, 2 low, 3 default, 4 high, 5 max/urgent.
