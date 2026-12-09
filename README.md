@@ -1,13 +1,54 @@
 # Fleet Health Monitor
 
+[![CI](https://github.com/shahriar-tasnim/fleet-health-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/shahriar-tasnim/fleet-health-monitor/actions/workflows/ci.yml)
+![ROS 2 Jazzy](https://img.shields.io/badge/ROS%202-Jazzy-22314E?logo=ros)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![MuJoCo](https://img.shields.io/badge/sim-MuJoCo-orange)
+![Grafana](https://img.shields.io/badge/Grafana-Prometheus-F46800?logo=grafana&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-224%20passing-brightgreen)
+![Coverage](https://img.shields.io/badge/core%20coverage-98%25-brightgreen)
+
 A ROS 2 health monitor for a fleet of warehouse robots: it watches every robot's heartbeat,
-detects five kinds of fault, and shows the fleet live in Grafana, where an operator can also
-E-stop and reset robots. One broken robot does not stop the factory: its order goes to
-another robot and the others drive round it.
+detects seven kinds of fault (including traffic jams), and shows the fleet live in Grafana,
+where an operator can also E-stop and reset robots. One broken robot does not stop the
+factory: its order goes to another robot and the others drive round it.
 
 **Simulation only.** The robots are simulated in MuJoCo; nothing here drives real hardware.
 
-![Ten square AMRs on the one-way lane of the simulated factory](docs/factory_overview.png)
+![Demo: r4 is E-stopped, turns red on the live floor map, its order goes to another robot and the other nine drive round it; RESET brings it back](docs/demo/estop.gif)
+
+## At a glance
+
+| | |
+|---|---|
+| **Fleet** | 10 simulated AMRs, each its own MuJoCo process, doing real delivery jobs in three warehouse layouts |
+| **Detection** | 7 fault types; measured median latency 0.4 to 5.2 s, 0 missed in 50 injected faults |
+| **Resilience** | 2 of 10 robots broken, the other 8 kept delivering at about 85 % of normal |
+| **Dispatch** | V2 delivers **6 to 11 % more orders** than V1 and rush orders arrive **56 to 61 % sooner** |
+| **Alerts** | Critical faults on your phone in under a second, with escalation, and no account anywhere |
+| **Quality** | 224 tests (62 core at 98 % coverage, 162 ROS incl. launch and real-physics tests), CI on every push |
+
+### How it fits together
+
+```mermaid
+flowchart LR
+  R["10 robots<br/>(MuJoCo + ROS 2)"] -- "heartbeat 2 Hz" --> M["Health monitor<br/>7 fault detectors"]
+  M -- "faults, summary" --> D["Dispatcher<br/>re-assigns orders"]
+  D -- "tasks" --> R
+  M -- "metrics" --> G["Prometheus + Grafana<br/>live floor map"]
+  G -- "E-STOP / RESET / layout" --> R
+  M -- "critical faults" --> A["Alerts<br/>ntfy phone + desktop"]
+```
+
+The robot-free core ([`fleet_core`](fleet_core/)) holds all the fault and alert logic as plain
+Python, so it is unit tested without ROS; the full topic-level diagram is under
+[Architecture](#architecture).
+
+### V2 in 30 seconds
+
+| Traffic jams caught and cleared | Same software, three warehouses |
+|---|---|
+| ![A test obstacle stops r3, the robots behind it queue with yellow rings, JAM is raised and after 60 s r3 is taken out of service so the jam clears](docs/demo/traffic_jam.gif) | ![Factory loop, narrow aisle and cross dock running the same fleet software side by side](docs/demo/three_layouts.png) |
 
 ## What it does
 
@@ -17,8 +58,8 @@ another robot and the others drive round it.
 - **Health monitor.** Every robot sends a heartbeat at 2 Hz. The monitor turns them into a
   health state per robot (HEALTHY, DEGRADED, FAULTED, OFFLINE or UNKNOWN) and publishes an
   event for every change.
-- **Five fault detectors**, tested with a fault injector: radio loss, frozen sensor, motor
-  stall, low battery and E-stop (see the [fault table](#faults)).
+- **Seven fault detectors**, tested with a fault injector: radio loss, frozen sensor, motor
+  stall, low battery, E-stop, no progress and traffic jam (see the [fault table](#faults)).
 - **Keeps production going.** A FAULTED or OFFLINE robot's order goes back to the front of
   the queue (re-picked if it was carrying the part), and the robots behind it pull out and
   pass it on the inside of the lane.
@@ -254,6 +295,8 @@ Results in [`results/dispatch_benchmark.csv`](results/dispatch_benchmark.csv), a
 | factory_loop | 87.4 → 95.4 (+9%) | 205 → 188 s | 209 → 93 s | 4.9 → 12.3% |
 | cross_dock | 97.8 → 103.7 (+6%) | 186 → 176 s | 186 → 78 s | 14.8 → 20.4% |
 | narrow_aisle | 126.0 → 139.8 (+11%) | 146 → 131 s | 148 → 57 s | 13.2 → 20.8% |
+
+![V1 vs V2 dispatch: deliveries per 10 min up 6 to 11 %, rush orders 56 to 61 % faster, lowest battery 5.6 to 7.6 points higher](docs/demo/dispatch_results.png)
 
 The trade-off: the slowest order waits longer with V2 (worst case 445 s against 345 s in the
 factory), because distance now counts for more than age.
@@ -493,5 +536,6 @@ telemetry/             docker compose: Prometheus, Grafana (dashboards provision
 tools/                 measure_latency.py, make_floor_map.py
 results/               measured latency
 docs/runbooks/         one runbook per fault
+docs/demo/             README demo GIFs and V2 result cards
 docker/                test image
 ```
