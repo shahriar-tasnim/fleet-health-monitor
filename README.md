@@ -254,7 +254,8 @@ and the fleet clears it by itself.
   and enters only when nobody is inside and nobody claimed it earlier; otherwise it waits at
   the edge (first come, first served; robots tell each other on `/fleet/zone_claims`). This
   replaced "loop traffic always goes first", so robots waiting at an aisle exit or the dock
-  exit get their turn.
+  exit get their turn. The old rule is still there as a second planner for the
+  [benchmark](docs/benchmark.md#traffic-planners): `traffic:=priority`.
 - **The PACK-2 bug** is fixed: a robot passing a broken robot never pulls out past its own
   station (it stops there first), and if a pass ever does carry it beyond its stop it drives
   on round the loop instead of turning back against the one-way lane.
@@ -266,7 +267,8 @@ and the fleet clears it by itself.
 On the floor map a robot that has waited more than 3 s for another one gets a yellow ring.
 Metrics on `localhost:8000/metrics`: `jam_events_total{zone}`, `robot_blocked_s{robot}`
 (waiting right now) and `robot_blocked_seconds_total{robot}`. Launch options:
-`no_progress_s:=20`, `jam_s:=15`, `jam_fault_s:=60` (0 = never fault a jammed robot).
+`no_progress_s:=20`, `jam_s:=15`, `jam_fault_s:=60` (0 = never fault a jammed robot),
+`traffic:=zones` (or `priority`: no merge zones, loop traffic first).
 
 ## Dispatch and charging
 

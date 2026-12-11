@@ -72,6 +72,24 @@ python -m fleet_bench.score --incidents $RUN/incidents.json --alerts $RUN/events
 the V2 monitor's `events.jsonl`, which is converted automatically (JAM and NO_PROGRESS
 count as detected but unclassified).
 
+## Traffic planners
+
+The detector under test must not depend on how the fleet plans its traffic, so every run is
+repeated under two planners, chosen with the `traffic` launch argument:
+
+| `traffic:=` | Rule at merge points (aisle exits, dock exit) |
+|---|---|
+| `zones` (default) | Each merge point is a zone that one robot holds at a time; robots claim it over `/fleet/zone_claims` and take turns first come, first served. JAM nudges back the robot others queue behind. |
+| `priority` | No reservations and no claims: a robot joining the loop waits until no loop robot is coming towards the merge point (loop traffic has right of way). |
+
+Under both, the heartbeat's `blocked_by` names the robot a waiting robot waits for (the zone
+holder, or the loop robot it gives way to), so the ground truth labeller works unchanged.
+Neither planner's internals reach `telemetry.jsonl`.
+
+```bash
+ros2 run fleet_sim fleet_layout robots:=10 layout:=factory_loop traffic:=priority
+```
+
 ## Metrics
 
 `fleet_bench.score` reports event recall over non-benign incidents, alert precision, F1,
@@ -81,7 +99,6 @@ peak alerts in any 10-minute window (ISA 18.2 calls more than 10 per operator a 
 
 ## Still to build
 
-- A second traffic policy, for the planner-agnostic claim.
 - The telemetry-only reference detector and baselines B1 to B5, each reading
   `telemetry.jsonl` and writing `alerts.jsonl`.
 - A batch runner for the full grid (layouts × fleet sizes × policies × seeds).
