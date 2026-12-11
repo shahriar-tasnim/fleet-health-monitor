@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fleet_bench"
+version = "0.1.0"
+description = "ROS-free benchmark harness: telemetry tap, incident schedule, ground-truth labels, scoring"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+fleet-bench-schedule = "fleet_bench.scenarios:main"
+fleet-bench-label = "fleet_bench.labels:main"
+fleet-bench-score = "fleet_bench.score:main"
+
+[tool.setuptools]
+packages = ["fleet_bench"]

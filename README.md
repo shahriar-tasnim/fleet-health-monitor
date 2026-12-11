@@ -143,6 +143,7 @@ python3 -m venv --system-site-packages .venv && touch .venv/COLCON_IGNORE
 source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e "fleet_core[test]"
+pip install -e "fleet_bench[test]"         # benchmark harness (bench_recorder, bench_injector)
 
 cd ros2_ws
 python -m colcon build --symlink-install
@@ -531,6 +532,7 @@ not answer the launch test.
 
 ```
 fleet_core/            fault logic and alert rules, no ROS (detectors, health records, alerts, demo)
+fleet_bench/           benchmark harness, no ROS: telemetry tap, schedules, labels, scoring
 ros2_ws/src/           ROS 2 packages (interfaces, monitor, sim, bringup)
 telemetry/             docker compose: Prometheus, Grafana (dashboards provisioned), Mosquitto, ntfy
 tools/                 measure_latency.py, make_floor_map.py

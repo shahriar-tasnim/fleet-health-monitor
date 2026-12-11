@@ -193,7 +193,7 @@ class RobotNode(Node):
             self.publish_status()
 
     def publish_status(self):
-        if self.faults.silent:
+        if self.faults.reports_silent:
             return
         r = self.runner
         msg = TaskStatus()
@@ -288,7 +288,7 @@ class RobotNode(Node):
         self.pose_pub.publish(msg)
 
     def publish_heartbeat(self):
-        if self.faults.silent:
+        if self.faults.reports_silent:
             return
         rng = OBSTACLE_RANGE_M if self.faults.obstacle else self.sim.range_m()
         msg = Heartbeat()

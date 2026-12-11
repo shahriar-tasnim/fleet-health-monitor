@@ -10,8 +10,12 @@ from heartbeats alone:
     ESTOP              someone hits the E-stop: the robot stops and reports it
     OBSTACLE           something dropped right in front of it: it waits, nothing is broken,
                        and the robots behind it queue up (a traffic jam for the monitor)
+    TELEMETRY_DROPOUT  the monitor's link fails but the robot does not: heartbeats and job
+                       status stop, while it keeps driving and still shares its pose and
+                       zone claims with the other robots (benchmark scenario S8)
 """
-KNOWN = ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP", "OBSTACLE")
+KNOWN = ("HEARTBEAT_TIMEOUT", "SENSOR_FREEZE", "MOTOR_STALL", "LOW_BATTERY", "ESTOP", "OBSTACLE",
+         "TELEMETRY_DROPOUT")
 OBSTACLE_RANGE_M = 0.2      # what the rangefinder sees with the obstacle in front
 LOW_BATTERY_PCT = 15.0
 
@@ -38,6 +42,11 @@ class FaultInjector:
     def silent(self):
         """Publish nothing: no heartbeat, pose or job status."""
         return "HEARTBEAT_TIMEOUT" in self.active
+
+    @property
+    def reports_silent(self):
+        """Send no heartbeat or job status (radio dead, or only the monitor's link down)."""
+        return self.silent or "TELEMETRY_DROPOUT" in self.active
 
     @property
     def obstacle(self):
