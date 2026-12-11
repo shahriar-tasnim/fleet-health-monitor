@@ -40,15 +40,23 @@ class Incident:
     source: str                 # "injected" or "emergent"
     sid: str = ""
     ring: bool = False          # robots waited for each other in a circle (a real deadlock)
+    roots: tuple = ()           # when several robots are at the cause (S3 pair, S6 zone):
+                                # blaming any one of them is right. Empty: just `root`.
+
+    @property
+    def causes(self):
+        """The robots that are right to blame (empty if none is)."""
+        return tuple(self.roots) or ((self.root,) if self.root else ())
 
     def to_dict(self):
         d = asdict(self)
-        d["affected"] = list(self.affected)
+        d["affected"], d["roots"] = list(self.affected), list(self.roots)
         return d
 
     @classmethod
     def from_dict(cls, d):
-        return cls(**{**d, "affected": tuple(d.get("affected") or ())})
+        return cls(**{**d, "affected": tuple(d.get("affected") or ()),
+                      "roots": tuple(d.get("roots") or ())})
 
 
 @dataclass
@@ -149,7 +157,8 @@ class Labeller:
             label = SINGLE_FAULT if i.label == DEADLOCK and not self.inj_ring[i.iid] else i.label
             out.append(Incident(i.iid, label, i.t_on, end, i.robots[0] if len(i.robots) == 1
                                 else "", tuple(sorted(self.inj_affected[i.iid], key=_order)),
-                                "injected", i.sid, self.inj_ring[i.iid]))
+                                "injected", i.sid, self.inj_ring[i.iid],
+                                tuple(i.robots) if len(i.robots) > 1 else ()))
         n = 0
         for ep in sorted(self.done, key=lambda e: e.first):
             if ep.last - ep.first < self.hold_s:
