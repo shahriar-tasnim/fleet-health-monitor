@@ -30,6 +30,8 @@ setup(
             "inject_fault = fleet_sim.inject_fault:main",
             "control_panel = fleet_sim.control_panel:main",
             "fleet_layout = fleet_sim.layout_switch:main",
+            "bench_recorder = fleet_sim.bench_recorder:main",
+            "bench_injector = fleet_sim.bench_injector:main",
         ],
     },
 )

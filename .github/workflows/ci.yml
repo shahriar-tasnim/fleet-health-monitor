@@ -12,13 +12,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install fleet_core, coverage and the linter
-        run: pip install -e "fleet_core[test]" pytest-cov==7.1.0 ruff==0.17.6
+      - name: Install fleet_core, fleet_bench, coverage and the linter
+        run: pip install -e "fleet_core[test]" -e "fleet_bench[test]" pytest-cov==7.1.0 ruff==0.17.6
       - name: Lint
         run: ruff check .
       - name: Run tests with coverage
         working-directory: fleet_core
         run: python -m pytest -q --cov=fleet_core --cov-report=term-missing
+      - name: Run benchmark harness tests
+        working-directory: fleet_bench
+        run: python -m pytest -q --cov=fleet_bench --cov-report=term-missing
 
   docker:
     runs-on: ubuntu-24.04
@@ -47,7 +50,7 @@ jobs:
           python3 -m venv --system-site-packages .venv
           touch .venv/COLCON_IGNORE
           .venv/bin/pip install -r requirements.txt
-          .venv/bin/pip install -e "fleet_core[test]"
+          .venv/bin/pip install -e "fleet_core[test]" -e "fleet_bench[test]"
       - name: Build and test the ROS 2 workspace
         run: |
           source /opt/ros/jazzy/setup.bash

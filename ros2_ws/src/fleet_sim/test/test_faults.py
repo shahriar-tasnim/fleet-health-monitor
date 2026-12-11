@@ -96,3 +96,12 @@ def test_an_obstacle_stops_the_robot_without_breaking_anything():
     assert not f.estop and not f.silent
     f.set("OBSTACLE", False)
     assert not f.obstacle
+
+
+def test_telemetry_dropout_silences_reports_but_keeps_driving():
+    f = FaultInjector()
+    f.set("TELEMETRY_DROPOUT", True)
+    assert f.reports_silent and not f.silent            # pose and zone claims keep flowing
+    assert f.wheels(8.0, 8.0) == (8.0, 8.0, True)
+    f.set("TELEMETRY_DROPOUT", False)
+    assert not f.reports_silent
