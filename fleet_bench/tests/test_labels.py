@@ -72,3 +72,14 @@ def test_cli_and_round_trip(tmp_path):
     assert main(["--privileged", str(priv), "--injections", str(applied), "--out", str(out)]) == 0
     (i,) = [Incident.from_dict(d) for d in json.loads(out.read_text())]
     assert i.affected == ("r1", "r2")
+
+
+def test_ring_through_injected_robot_belongs_to_the_injection():
+    data = rows(10, 60, {"r1": "r2", "r2": "r1", "r3": "r2"})
+    (i,) = label_run(data, [inj(sid="S2", label="deadlock", t_off=60)])
+    assert i.ring and i.affected == ("r1", "r2", "r3") and i.source == "injected"
+
+
+def test_wrong_way_that_met_nobody_is_a_single_fault():
+    (i,) = label_run(rows(10, 60, {"r2": "r1"}), [inj(sid="S2", label="deadlock")])
+    assert not i.ring and i.label == "single_fault" and i.sid == "S2"

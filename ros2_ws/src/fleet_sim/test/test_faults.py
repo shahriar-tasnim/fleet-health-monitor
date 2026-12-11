@@ -105,3 +105,25 @@ def test_telemetry_dropout_silences_reports_but_keeps_driving():
     assert f.wheels(8.0, 8.0) == (8.0, 8.0, True)
     f.set("TELEMETRY_DROPOUT", False)
     assert not f.reports_silent
+
+
+def test_wrong_way_turns_round_and_keeps_that_heading():
+    import math
+    f = FaultInjector()
+    assert f.misbehave(0, 0, 0.0, 0.0, -1) is None
+    f.set("WRONG_WAY", True)
+    left, right = f.misbehave(0, 0, 0.0, 0.0, -1)
+    assert left < 0 < right                                # spins round first
+    assert f.misbehave(0, 0, math.pi, 1.0, -1) == (8.0, 8.0)  # then drives straight
+    assert f.misbehave(0, 0, math.pi, 1.0, 0.2) == (0.0, 0.0)  # and stops for a robot ahead
+    f.set("WRONG_WAY", False)
+    assert f.misbehave(0, 0, math.pi, 2.0, -1) is None and f.wrong_heading is None
+
+
+def test_yield_loop_goes_forward_and_back_equally():
+    f = FaultInjector()
+    f.set("YIELD_LOOP", True)
+    fwd = f.misbehave(0, 0, 0, 10.0, -1)
+    back = f.misbehave(0, 0, 0, 11.6, -1)
+    assert fwd == (3.0, 3.0) and back == (-3.0, -3.0)
+    assert f.misbehave(0, 0, 0, 13.1, 0.2) == (0.0, 0.0)   # forward phase, blocked

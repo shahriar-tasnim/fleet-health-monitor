@@ -6,9 +6,14 @@ A schedule says when and to which robot each incident is injected; the bench_inj
 plays it against the running fleet and logs the times it actually applied, which is what the
 labeller uses. Times are seconds from the start of the run.
 
-Scenarios marked ready=False need simulator support that does not exist yet (S2 deadlock,
-S3 livelock) or come from load rather than injection (S1 congestion: raise the order rate and
-the labeller finds the queues from blocked_by). make_schedule skips them.
+S1 (congestion) comes from load, not injection: raise the order rate and the labeller finds
+the queues from blocked_by. make_schedule skips it.
+
+S2 drives one robot the wrong way until it meets another head-on; the deadlock is real (each
+waits for the other) but it only forms if a robot comes the other way before the injection
+ends, so the labeller records whether a ring formed. S3 is emulated: two neighbours are put
+into a forward-and-back yield cycle, which reproduces a livelock's outside signature (motion
+without progress, a queue behind) but not its cause.
 """
 import argparse
 import json
@@ -32,15 +37,16 @@ class Scenario:
     zone: bool          # True: several robots near one point at once
     ready: bool         # False: cannot be injected yet
     note: str
+    pick: int = 0       # >0: this many neighbouring robots, chosen when it fires
 
 
 CATALOGUE = {s.sid: s for s in (
     Scenario("S1", "Transient merge congestion", CONGESTION, "", False, False,
              "Raise the order rate; queues form and clear on their own."),
-    Scenario("S2", "Deadlock at a merge", DEADLOCK, "", False, False,
-             "Needs a switch to disable a merge lock or force a circular wait."),
-    Scenario("S3", "Livelock", LIVELOCK, "", False, False,
-             "Needs a symmetric-yield mode so two robots keep backing off."),
+    Scenario("S2", "Head-on deadlock", DEADLOCK, "WRONG_WAY", False, True,
+             "One robot drives against the lane until it meets another head-on."),
+    Scenario("S3", "Livelock (emulated)", LIVELOCK, "YIELD_LOOP", False, True,
+             "Two neighbours keep edging forward and backing off; no net progress.", pick=2),
     Scenario("S4", "Breakdown in an aisle", SINGLE_FAULT, "MOTOR_STALL", False, True,
              "Wheels jam; the robots behind queue up."),
     Scenario("S5", "Single-robot E-stop", ESTOP, "ESTOP", False, True,
@@ -66,6 +72,7 @@ class Injection:
     t_on: float
     t_off: float
     zone_radius_m: float = 0.0
+    pick: int = 0
 
     def to_dict(self):
         d = asdict(self)
@@ -78,7 +85,8 @@ class Injection:
 
 
 def make_schedule(robot_ids, duration_s, seed, per_hour=6.0, hold_s=(30.0, 90.0),
-                  warmup_s=120.0, cooldown_s=120.0, scenarios=None, zone_radius_m=2.5):
+                  warmup_s=120.0, cooldown_s=120.0, scenarios=None, zone_radius_m=2.5,
+                  pick_radius_m=2.0):
     """Random injections over one run. Same arguments, same schedule.
 
     Start times are uniform over the run (after warmup, before cooldown), so a monitor cannot
@@ -101,6 +109,8 @@ def make_schedule(robot_ids, duration_s, seed, per_hour=6.0, hold_s=(30.0, 90.0)
         t_off = t_on + rng.uniform(*hold_s)
         if sc.zone:
             robots, radius = (), zone_radius_m
+        elif sc.pick:
+            robots, radius = (), pick_radius_m
         else:
             free = [r for r in robot_ids
                     if all(t_off <= a or t_on >= b for a, b in busy[r])]
@@ -109,7 +119,7 @@ def make_schedule(robot_ids, duration_s, seed, per_hour=6.0, hold_s=(30.0, 90.0)
             robots, radius = (rng.choice(free),), 0.0
             busy[robots[0]].append((t_on, t_off))
         out.append(Injection(f"i{len(out) + 1:03d}", sc.sid, sc.label, sc.fault, robots,
-                             round(t_on, 1), round(t_off, 1), radius))
+                             round(t_on, 1), round(t_off, 1), radius, sc.pick))
     return out
 
 
@@ -120,6 +130,21 @@ def pick_zone(poses, centre_robot, radius_m, exclude=()):
     cx, cy = poses[centre_robot]
     return tuple(sorted((r for r, (x, y) in poses.items()
                          if r not in exclude and (x - cx) ** 2 + (y - cy) ** 2 <= radius_m ** 2),
+                        key=lambda r: (len(r), r)))
+
+
+def pick_nearest(poses, centre_robot, count, radius_m, exclude=()):
+    """centre_robot and its count-1 nearest free neighbours within radius_m, or () if there
+    are not enough."""
+    if centre_robot not in poses or centre_robot in exclude:
+        return ()
+    cx, cy = poses[centre_robot]
+    near = sorted((((x - cx) ** 2 + (y - cy) ** 2, (len(r), r), r) for r, (x, y) in poses.items()
+                   if r != centre_robot and r not in exclude
+                   and (x - cx) ** 2 + (y - cy) ** 2 <= radius_m ** 2))
+    if len(near) < count - 1:
+        return ()
+    return tuple(sorted([centre_robot] + [r for _, _, r in near[:count - 1]],
                         key=lambda r: (len(r), r)))
 
 
