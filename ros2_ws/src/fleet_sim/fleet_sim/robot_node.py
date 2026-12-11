@@ -220,6 +220,11 @@ class RobotNode(Node):
         """Follow the route if there is one; otherwise bounce off walls."""
         (x, y, _), quat = self.sim.pose()
         yaw = yaw_from_quat(*quat)
+        forced = self.faults.misbehave(x, y, yaw, self.sim.time, self.clear_range(x, y, yaw))
+        if forced is not None:                   # WRONG_WAY or YIELD_LOOP: off its plan
+            if self.runner is not None:
+                self.track_traffic(x, y, yaw, forced)
+            return forced
         if self.runner is not None:
             if self.locked:                      # jam latched: wait for an operator
                 self.remaining_m, self.blocked_by = -1.0, ""

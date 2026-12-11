@@ -2,8 +2,8 @@ from fleet_bench.player import Action, Player
 from fleet_bench.scenarios import Injection
 
 
-def inj(iid, t_on, t_off, robots=("r1",), fault="MOTOR_STALL", radius=0.0):
-    return Injection(iid, "S4", "single_fault", fault, robots, t_on, t_off, radius)
+def inj(iid, t_on, t_off, robots=("r1",), fault="MOTOR_STALL", radius=0.0, pick=0):
+    return Injection(iid, "S4", "single_fault", fault, robots, t_on, t_off, radius, pick)
 
 
 POSES = {"r1": (0, 0), "r2": (1, 0), "r3": (9, 9)}
@@ -43,3 +43,19 @@ def test_busy_robot_skips_the_overlapping_injection():
 def test_zone_with_no_poses_is_skipped():
     p = Player([inj("i1", 0, 5, robots=(), fault="ESTOP", radius=2.0)])
     assert p.tick(0.0, {}) == [] and len(p.skipped) == 1
+
+
+def test_pair_injection_picks_two_neighbours_or_skips():
+    p = Player([inj("i1", 0, 5, robots=(), fault="YIELD_LOOP", radius=2.0, pick=2)], seed=3)
+    acts = p.tick(0.0, POSES)
+    assert {a.robot for a in acts} == {"r1", "r2"}         # r3 has no neighbour in range
+    lonely = Player([inj("i1", 0, 5, robots=(), fault="YIELD_LOOP", radius=2.0, pick=2)])
+    assert lonely.tick(0.0, {"r1": (0, 0), "r2": (9, 9)}) == [] and len(lonely.skipped) == 1
+
+
+def test_pair_pick_leaves_robots_a_later_fixed_injection_needs():
+    p = Player([inj("i1", 0, 50, robots=(), fault="YIELD_LOOP", radius=2.0, pick=2),
+                inj("i2", 10, 20, robots=("r2",))], seed=0)
+    poses = {"r1": (0, 0), "r2": (1, 0), "r4": (0, 1)}
+    assert {a.robot for a in p.tick(0.0, poses)} == {"r1", "r4"}
+    assert p.tick(10.0, poses) == [Action("on", "r2", "MOTOR_STALL")]

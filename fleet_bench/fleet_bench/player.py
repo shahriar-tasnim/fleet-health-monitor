@@ -8,7 +8,7 @@ needs.
 import random
 from dataclasses import dataclass, replace
 
-from .scenarios import Injection, pick_zone
+from .scenarios import Injection, pick_nearest, pick_zone
 
 # Faults the monitor latches until an operator clears them, plus JAM, which it latches on a
 # robot that stays jammed too long. Cleared after each injection so the next run is clean.
@@ -51,10 +51,18 @@ class Player:
         while self.pending and self.pending[0].t_on <= rel:
             inj = self.pending.pop(0)
             robots = inj.robots
-            if not robots:                                  # zone scenario: choose now
-                centres = sorted((r for r in poses if r not in busy), key=lambda r: (len(r), r))
-                robots = (pick_zone(poses, self.rng.choice(centres), inj.zone_radius_m, busy)
-                          if centres else ())
+            if not robots:                                  # zone or pair: choose now
+                # Leave alone robots a fixed injection will need before this one ends.
+                reserved = busy | {r for p in self.pending if p.robots and p.t_on < inj.t_off
+                                   for r in p.robots}
+                centres = sorted((r for r in poses if r not in reserved),
+                                 key=lambda r: (len(r), r))
+                self.rng.shuffle(centres)
+                for c in centres:
+                    robots = (pick_nearest(poses, c, inj.pick, inj.zone_radius_m, reserved)
+                              if inj.pick else pick_zone(poses, c, inj.zone_radius_m, reserved))
+                    if robots or not inj.pick:
+                        break
             if not robots or any(r in busy for r in robots):
                 self.skipped.append(inj)
                 continue

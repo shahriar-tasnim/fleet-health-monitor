@@ -16,14 +16,16 @@ Their root is the injected robot; affected robots are those that queued behind i
 Emergent incidents are found from the blocked_by graph when no injection explains them: a
 circle of robots each waiting for the next is a DEADLOCK; a queue of min_queue or more robots
 behind one root is CONGESTION (benign). Either must last hold_s to count. An emergent queue
-behind an injected robot belongs to that injection, not to a new incident.
+behind an injected robot, or a ring through one, belongs to that injection, not to a new
+incident; `ring` records whether robots really waited for each other in a circle, so an S2
+injection that never met an oncoming robot can be told apart from one that deadlocked.
 """
 import argparse
 import json
 import os
 from dataclasses import asdict, dataclass, field
 
-from .scenarios import CONGESTION, DEADLOCK, Injection
+from .scenarios import CONGESTION, DEADLOCK, SINGLE_FAULT, Injection
 from .vda import read_jsonl
 
 
@@ -37,6 +39,7 @@ class Incident:
     affected: tuple             # every robot involved, root included
     source: str                 # "injected" or "emergent"
     sid: str = ""
+    ring: bool = False          # robots waited for each other in a circle (a real deadlock)
 
     def to_dict(self):
         d = asdict(self)
@@ -70,6 +73,7 @@ class Labeller:
         self.wait = {}                                  # robot -> (blocked_by, last row t)
         self.inj_affected = {i.iid: set(i.robots) for i in self.inj}
         self.inj_last = {i.iid: i.t_off for i in self.inj}
+        self.inj_ring = {i.iid: False for i in self.inj}   # a waiting ring formed through it
         self.open = {}                                  # key -> _Episode
         self.done = []                                  # closed emergent episodes
         self.t = 0.0
@@ -100,17 +104,21 @@ class Labeller:
             else:
                 terminal[r] = cur
         explained = set()
-        for i in self.inj:                              # queues behind injected robots
+        for i in self.inj:                  # queues behind, and rings through, injected robots
             if not (i.t_on <= t <= i.t_off + self.drain_s):
                 continue
             roots = set(i.robots)
             for r, term in terminal.items():
-                if isinstance(term, str) and term in roots:
+                if (term in roots) if isinstance(term, str) else bool(term & roots):
+                    if not isinstance(term, str):
+                        self.inj_ring[i.iid] = True
                     self.inj_affected[i.iid].add(r)
                     self.inj_last[i.iid] = max(self.inj_last[i.iid], seen[r])
                     explained.add(r)
         on = {}
         for ring in rings:
+            if ring & explained:
+                continue
             on[(DEADLOCK, ring)] = (min(ring, key=_order), set(ring), max(seen[r] for r in ring))
         queues = {}
         for r, term in terminal.items():
@@ -136,9 +144,12 @@ class Labeller:
         out = []
         for i in self.inj:
             end = min(max(i.t_off, self.inj_last[i.iid]), i.t_off + self.drain_s)
-            out.append(Incident(i.iid, i.label, i.t_on, end, i.robots[0] if len(i.robots) == 1
+            # A wrong-way robot (S2) that met nobody head-on only blocked the lane: no ring,
+            # so not a deadlock. It is a fault of that one robot.
+            label = SINGLE_FAULT if i.label == DEADLOCK and not self.inj_ring[i.iid] else i.label
+            out.append(Incident(i.iid, label, i.t_on, end, i.robots[0] if len(i.robots) == 1
                                 else "", tuple(sorted(self.inj_affected[i.iid], key=_order)),
-                                "injected", i.sid))
+                                "injected", i.sid, self.inj_ring[i.iid]))
         n = 0
         for ep in sorted(self.done, key=lambda e: e.first):
             if ep.last - ep.first < self.hold_s:
@@ -146,7 +157,8 @@ class Labeller:
             n += 1
             out.append(Incident(f"e{n:03d}", ep.label, ep.first, ep.last,
                                 "" if ep.label == DEADLOCK else ep.root,
-                                tuple(sorted(ep.members, key=_order)), "emergent"))
+                                tuple(sorted(ep.members, key=_order)), "emergent",
+                                ring=ep.label == DEADLOCK))
         return sorted(out, key=lambda x: (x.start, x.iid))
 
 

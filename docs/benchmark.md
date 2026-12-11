@@ -26,14 +26,25 @@ telemetry-only one.
 | ID | Scenario | Label | Injected with | Status |
 |---|---|---|---|---|
 | S1 | Transient merge congestion | congestion (benign) | order rate | found by the labeller, not injected |
-| S2 | Deadlock at a merge | deadlock | needs a lock-disable switch | not yet |
-| S3 | Livelock | livelock | needs a symmetric-yield mode | not yet |
+| S2 | Head-on deadlock | deadlock | `WRONG_WAY` (new) | ready |
+| S3 | Livelock (emulated) | livelock | `YIELD_LOOP` (new) on two neighbours | ready |
 | S4 | Breakdown in an aisle | single_fault | `MOTOR_STALL` | ready |
 | S5 | Single-robot E-stop | estop | `ESTOP` | ready |
 | S6 | Zone E-stop | estop | `ESTOP` on every robot near one point | ready |
 | S7 | External obstruction | obstruction | `OBSTACLE` | ready |
 | S8 | Telemetry dropout | comms_loss | `TELEMETRY_DROPOUT` (new) | ready |
 | S9 | Battery drop | single_fault | `LOW_BATTERY` | ready |
+
+`WRONG_WAY` turns a robot round to drive against the lane until it meets another robot
+head-on; both stop and each waits for the other, a real circular wait. If no robot comes the
+other way before the injection ends, the robot only blocks the lane: the labeller sees no
+waiting ring and labels the incident `single_fault` instead of `deadlock` (`ring` in
+incidents.json says which happened).
+
+`YIELD_LOOP` makes a robot edge forward and back off by the same distance every 1.5 s. It is
+given to two neighbouring robots at once, chosen when it fires. This reproduces what a
+livelock looks like from outside (both robots moving, no net progress, a queue behind) but
+not its cause, so the paper should call S3 emulated.
 
 `TELEMETRY_DROPOUT` stops heartbeats and job status while the robot keeps driving and
 still shares its pose and zone claims with the other robots, so traffic stays safe and only
@@ -70,8 +81,6 @@ peak alerts in any 10-minute window (ISA 18.2 calls more than 10 per operator a 
 
 ## Still to build
 
-- S2 and S3: a switch in `reservation.py` to disable a merge lock or force a circular wait,
-  and a symmetric-yield mode for livelock.
 - A second traffic policy, for the planner-agnostic claim.
 - The telemetry-only reference detector and baselines B1 to B5, each reading
   `telemetry.jsonl` and writing `alerts.jsonl`.
