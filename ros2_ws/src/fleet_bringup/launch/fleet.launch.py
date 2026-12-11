@@ -7,6 +7,7 @@ Robots see each other (via /fleet/pose) and keep their distance, so any number c
     ros2 launch fleet_bringup fleet.launch.py viewer:=true          # + one window with the fleet
     ros2 launch fleet_bringup fleet.launch.py robots:=5 world:=arena  # plain walled arena
     ros2 launch fleet_bringup fleet.launch.py robots:=10 layout:=narrow_aisle   # another warehouse
+    ros2 launch fleet_bringup fleet.launch.py robots:=10 traffic:=priority   # no merge zones
 
 Layouts are fleet_sim/layouts/<name>.yaml (factory_loop, narrow_aisle, cross_dock). To switch
 layout while running (from the control panel or Grafana), start the fleet with
@@ -76,6 +77,8 @@ def make_nodes(context):
             "drain_rate": 0.7 + 0.15 * i if jobs else 1.0 + 0.5 * i,
             # Every other robot becomes a solid stand-in in this robot's world.
             "peers": count - 1,
+            # Merge-point rules: reserved zones, or loop traffic first (see robot_node).
+            "traffic": LaunchConfiguration("traffic").perform(context),
         }
         if jobs:
             params.update(model=robot_xml, layout=layout, jobs=True, start_fraction=i / count)
@@ -144,6 +147,9 @@ def generate_launch_description():
                               description="factory (a warehouse layout, see layout) or arena"),
         DeclareLaunchArgument("layout", default_value=fm.DEFAULT,
                               description="warehouse layout: " + ", ".join(fm.available())),
+        DeclareLaunchArgument("traffic", default_value="zones",
+                              description="merge-point rules: zones (reserved, first come "
+                                          "first served) or priority (loop traffic first)"),
         DeclareLaunchArgument("metrics_port", default_value="8000",
                               description="monitor's Prometheus port (0 = off)"),
         DeclareLaunchArgument("control_port", default_value="8001",

@@ -325,6 +325,11 @@ def merge_clear(others):
     return junction_clear(DOCK_EXIT, others)
 
 
+def merge_blocker(others):
+    """Which loop robot keeps a charged robot from rejoining the loop (None if clear)."""
+    return junction_blocker(DOCK_EXIT, others)
+
+
 def exit_hold(prev, name):
     """Where a robot driving from aisle node `prev` out to loop node `name` waits for the loop
     to be clear: EXIT_HOLD_M before it, in its lane. None if that is not an aisle exit."""
@@ -342,16 +347,26 @@ def junction_clear(name, others):
     Only loop traffic counts: robots coming towards the node (up to MERGE_CLEAR_M before it)
     or still right at it. Robots that have already gone past do not matter.
     """
+    return junction_blocker(name, dict(enumerate(others))) is None
+
+
+def junction_blocker(name, others):
+    """Which loop robot keeps us from joining the loop at node `name` (None if it is clear).
+
+    others: {id: (x, y)}. Same rule as junction_clear; if several robots are in the way, the
+    one nearest the node is named (it is the one that has to go by first).
+    """
     mx, my = POINTS[name]
     px, py = LANE[LANE_INDEX[name] - 1][1]          # the loop node before it
     d = math.dist((px, py), (mx, my))
     ux, uy = (mx - px) / d, (my - py) / d           # direction of loop traffic at the exit
-    for ox, oy in others:
+    best, best_d = None, math.inf
+    for rid, (ox, oy) in others.items():
         along = (ox - mx) * ux + (oy - my) * uy
         side = -(ox - mx) * uy + (oy - my) * ux
-        if abs(side) < 0.5 and -MERGE_CLEAR_M < along < 0.6:
-            return False
-    return True
+        if abs(side) < 0.5 and -MERGE_CLEAR_M < along < 0.6 and abs(along) < best_d:
+            best, best_d = rid, abs(along)
+    return best
 
 
 # ---- passing a broken-down robot ------------------------------------------------------------

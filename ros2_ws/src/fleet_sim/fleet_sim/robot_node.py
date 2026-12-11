@@ -36,6 +36,7 @@ TURN_RAD_S = 4.0            # wheel speed when spinning in place
 WALL_DISTANCE_M = 0.6       # start turning when the wall is this close
 TURN_TIME_S = 1.2           # how long to spin before driving again
 CLAIM_PERIOD_S = 0.1        # 10 Hz merge-zone claims
+TRAFFIC_POLICIES = ("zones", "priority")   # see the "traffic" parameter
 WAIT_GAP_M = 0.8            # stopped with a robot this close ahead: we are waiting for it
 RENUDGE_S = 20.0            # while a jam lasts, nudge again this often
 
@@ -54,6 +55,11 @@ class RobotNode(Node):
         # peers: how many other robots share the world. They become solid stand-ins that
         # follow /fleet/pose, so this robot can see them and avoid them.
         self.max_peers = self.declare_parameter("peers", 0).value
+        # Traffic rules: "zones" (merge points are reserved first come, first served) or
+        # "priority" (no reservations: loop traffic has right of way at every merge point).
+        self.traffic = self.declare_parameter("traffic", "zones").value
+        if self.traffic not in TRAFFIC_POLICIES:
+            raise ValueError(f"traffic must be one of {TRAFFIC_POLICIES}, not {self.traffic!r}")
         self.sim = AMRSim(model, peers=self.max_peers)
         self.peer_slot = {}                  # robot_id -> stand-in index
         self.peer_xy = {}                    # robot_id -> latest (x, y)
@@ -230,11 +236,13 @@ class RobotNode(Node):
                 self.remaining_m, self.blocked_by = -1.0, ""
                 return 0.0, 0.0
             broken = [xy for rid, xy in self.peer_xy.items() if rid in self.broken]
-            peers = dict(self.peer_xy) if self.max_peers else None
+            zones = self.max_peers and self.traffic == "zones"
+            peers = dict(self.peer_xy) if zones else None
+            named = dict(self.peer_xy) if self.max_peers and not zones else None
             wheels = self.runner.command(
                 x, y, yaw, self.clear_range(x, y, yaw), self.sim.time, self.battery_pct,
                 list(self.peer_xy.values()), broken, peers=peers, claims=self.live_claims(),
-                broken_ids=self.broken, wall=self.wall())
+                broken_ids=self.broken, wall=self.wall(), named=named)
             self.track_traffic(x, y, yaw, wheels)
             return wheels
         if self.route is not None:

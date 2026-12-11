@@ -133,7 +133,7 @@ class TaskRunner:
 
     # ---- driving --------------------------------------------------------------------------
     def command(self, x, y, yaw, range_m, now, battery_pct, others=(), broken=(),
-                peers=None, claims=None, broken_ids=(), wall=None):
+                peers=None, claims=None, broken_ids=(), wall=None, named=None):
         """Wheel speeds (left, right).
 
         others: [(x, y), ...] of the other robots; broken: those of them that are FAULTED
@@ -141,11 +141,14 @@ class TaskRunner:
         peers, claims, broken_ids, wall: for merge zones (see fleet_sim.reservation): where
         each other robot is {id: (x, y)}, the zones they claim {id: (zone, since)}, the ids
         of the broken ones, and the shared clock. peers=None: no zones.
+        named: without zones, where each other robot is {id: (x, y)}, so that a robot waiting
+        for loop traffic to pass can say which robot it waits for (waiting_for).
         """
         self.waiting_for = ""
-        if now < self.backoff_until and peers is not None and self.state not in (
+        nearby = peers if peers is not None else named
+        if now < self.backoff_until and nearby is not None and self.state not in (
                 "loading", "unloading", "charging"):
-            if self._room_behind(x, y, yaw, peers, broken_ids):
+            if self._room_behind(x, y, yaw, nearby, broken_ids):
                 return -BACKOFF_SPEED, -BACKOFF_SPEED
             self.backoff_until = -1.0
         if self.state in ("loading", "unloading"):
@@ -185,7 +188,7 @@ class TaskRunner:
             hold = fm.exit_hold(self.last_node, name) if self.cleared != name else None
             if hold is not None:                  # leaving an aisle: wait for our turn
                 wait = self._exit_wait(x, y, yaw, range_m, hold, name, others, broken,
-                                       peers, claims, broken_ids)
+                                       peers, claims, broken_ids, named)
                 if wait is not None:
                     return wait
             elif zones and self.claim.must_wait(x, y, peers, claims or {}, broken_ids):
@@ -203,6 +206,11 @@ class TaskRunner:
                 if zones:                     # the dock exit is a merge zone: wait our turn
                     blocker = self._zone_blocker(fm.DOCK_EXIT, peers, claims, broken_ids)
                     if blocker:
+                        self.waiting_for = blocker
+                        return 0.0, 0.0
+                elif named is not None:
+                    blocker = fm.merge_blocker(_moving(named, broken_ids))
+                    if blocker is not None:   # lane traffic has right of way
                         self.waiting_for = blocker
                         return 0.0, 0.0
                 elif not merge_clear([o for o in others if o not in broken]):
@@ -238,7 +246,7 @@ class TaskRunner:
         return True
 
     def _exit_wait(self, x, y, yaw, range_m, hold, name, others, broken,
-                   peers=None, claims=None, broken_ids=()):
+                   peers=None, claims=None, broken_ids=(), named=None):
         """Drive to the hold point before an aisle exit and wait there until it is our turn
         (the exit is a merge zone), or without zones until the loop is clear.
 
@@ -253,6 +261,12 @@ class TaskRunner:
         if peers is not None:
             blocker = self._zone_blocker(name, peers, claims, broken_ids)
             if not blocker:
+                self.cleared = name
+                return None
+            self.waiting_for = blocker
+        elif named is not None:
+            blocker = fm.junction_blocker(name, _moving(named, broken_ids))
+            if blocker is None:
                 self.cleared = name
                 return None
             self.waiting_for = blocker
@@ -398,6 +412,11 @@ class TaskRunner:
         else:                                 # unloading done: delivery job done
             self.carrying = False
             self.state = "idle"
+
+
+def _moving(named, broken_ids):
+    """The robots that are traffic: all but the broken ones (those we pass instead)."""
+    return {rid: xy for rid, xy in named.items() if rid not in broken_ids}
 
 
 def merge_clear(others):
