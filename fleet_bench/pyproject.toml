@@ -16,6 +16,7 @@ test = ["pytest"]
 fleet-bench-schedule = "fleet_bench.scenarios:main"
 fleet-bench-label = "fleet_bench.labels:main"
 fleet-bench-score = "fleet_bench.score:main"
+fleet-bench-detect = "fleet_bench.detector:main"
 
 [tool.setuptools]
 packages = ["fleet_bench"]

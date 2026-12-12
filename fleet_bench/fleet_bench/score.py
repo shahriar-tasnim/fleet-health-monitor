@@ -15,7 +15,7 @@ count as false alarms.
 
 Metrics (see the benchmark plan): event recall over non-benign incidents, alert precision,
 F1, detection latency (median, p90), false alarms per robot-hour, classification macro-F1,
-root-cause accuracy, alerts per detected incident, and the peak number of alerts in any
+root-cause accuracy (where several robots are at the cause, blaming any of them is right), alerts per detected incident, and the peak number of alerts in any
 10-minute window (ISA 18.2 treats more than 10 per operator as a flood).
 """
 import argparse
@@ -103,7 +103,7 @@ def match(incidents, alerts, grace_s=10.0):
     for a in sorted(alerts, key=lambda a: a.t):
         fits = [i for i in incidents if i.start <= a.t <= i.end + grace_s
                 and (a.robot in i.affected or a.blamed in i.affected
-                     or a.robot == i.root or a.blamed == i.root)]
+                     or a.robot in i.causes or a.blamed in i.causes)]
         if fits:
             by_inc[max(fits, key=lambda i: (i.start, i.iid)).iid].append(a)
         else:
@@ -125,8 +125,8 @@ def score(incidents, alerts, robots, hours, grace_s=10.0):
     lat = [max(0.0, by_inc[i.iid][0].t - i.start) for i in detected]
     pairs = [(i.label, by_inc[i.iid][0].label or UNCLASSIFIED) for i in detected]
     macro, per_class = _macro_f1(pairs)
-    with_root = [i for i in detected if i.root]
-    root_ok = sum(1 for i in with_root if by_inc[i.iid][0].blamed == i.root)
+    with_root = [i for i in detected if i.causes]
+    root_ok = sum(1 for i in with_root if by_inc[i.iid][0].blamed in i.causes)
     ts = sorted(a.t for a in alerts)
     peak, j = 0, 0
     for k, t in enumerate(ts):

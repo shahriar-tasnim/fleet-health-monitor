@@ -83,3 +83,9 @@ def test_ring_through_injected_robot_belongs_to_the_injection():
 def test_wrong_way_that_met_nobody_is_a_single_fault():
     (i,) = label_run(rows(10, 60, {"r2": "r1"}), [inj(sid="S2", label="deadlock")])
     assert not i.ring and i.label == "single_fault" and i.sid == "S2"
+
+
+def test_a_pair_injection_lists_both_robots_as_the_cause():
+    pair = Injection("i002", "S3", "livelock", "YIELD_LOOP", ("r1", "r2"), 10.0, 40.0)
+    (i,) = label_run(rows(0, 50, {}), [pair])
+    assert (i.root, i.roots, i.causes) == ("", ("r1", "r2"), ("r1", "r2"))

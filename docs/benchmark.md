@@ -57,7 +57,7 @@ source /opt/ros/jazzy/setup.bash && source .venv/bin/activate && source ros2_ws/
 RUN=bench_runs/factory_loop_r10_s1
 
 python -m fleet_bench.scenarios --robots 10 --minutes 120 --seed 1 --out $RUN/schedule.json
-ros2 run fleet_sim fleet_layout robots:=10 layout:=factory_loop &             # the fleet
+ros2 run fleet_sim fleet_layout robots:=10 layout:=factory_loop jam_fault_s:=0 &   # the fleet
 ros2 run fleet_sim bench_recorder --ros-args -p out_dir:=$RUN &              # start before the injector
 ros2 run fleet_sim bench_injector --ros-args -p schedule:=$RUN/schedule.json -p out_dir:=$RUN
 # let the recorder run on for the cooldown (2 min), then Ctrl-C the recorder and the fleet
@@ -90,6 +90,74 @@ Neither planner's internals reach `telemetry.jsonl`.
 ros2 run fleet_sim fleet_layout robots:=10 layout:=factory_loop traffic:=priority
 ```
 
+**Keep the old monitor's recovery off** (`jam_fault_s:=0`). Otherwise the V2 monitor latches
+long jams as faults that wait for an operator RESET, nobody presses it in a benchmark run,
+and the fleet can freeze for the rest of the run (seen in a development run under
+`traffic:=priority`), which changes the run for every monitor scored on it.
+
+## Reference detector
+
+`fleet_bench.detector` is the proposed method: it reads only `telemetry.jsonl` and writes
+`alerts.jsonl`, one alert per incident, with a class and the robot to blame.
+
+```bash
+python -m fleet_bench.detector --telemetry $RUN/telemetry.jsonl --out $RUN/alerts.jsonl
+python -m fleet_bench.score --incidents $RUN/incidents.json --alerts $RUN/alerts.jsonl \
+    --robots 10 --hours 2 --json $RUN/score_ours.json
+```
+
+Every 0.5 s of telemetry it:
+
+1. marks robots stopped (under 0.03 m/s for 1 s) or silent (no report for 3 s while the
+   rest of the fleet still reports);
+2. learns the normal traffic direction on a 0.5 m grid from how robots drive (no map, no
+   planner);
+3. builds an inferred wait-for graph: a stopped robot waits for the nearest robot in front
+   of it within 1.2 m; with nobody in front but a moving robot within 2 m (or one in the
+   last 10 s) it is giving way, which is normal;
+4. raises an incident on the robot to blame:
+
+| Class | Telemetry evidence | Blamed |
+|---|---|---|
+| comms_loss | no reports for 3 s | the silent robot |
+| estop | `safetyState.eStop` set (E-stops within 5 m join the first) | first robot to stop |
+| single_fault | `driving` but not moving for 5 s; battery falls 10 points at once (or goes below `battery_low_pct`, off by default); or heads a queue facing against the traffic | that robot |
+| deadlock | a cycle in the wait-for graph for 10 s | the robot in the cycle going most against the traffic |
+| livelock | kept moving for 20 s but stayed within 0.4 m | that robot (others within 3 m join) |
+| obstruction | stopped 15 s with nobody in front, not giving way, not charging | that robot |
+
+A queue whose head is moving or giving way is congestion: no alert. A robot that an active
+incident already explains (its root, or waiting on it through the graph) raises nothing
+new, and a root whose inferred incident just ended raises no new inferred one for 60 s (silence, E-stop, stall and battery drop always raise). All thresholds are in
+`Config` and can be overridden with `--config file.json`, for the threshold sweeps. The CLI
+also prints CPU time per tick for the cost metric.
+
+**Tuning discipline.** Thresholds so far were set on development runs on factory_loop and
+narrow_aisle only (seed 11 and earlier smoke seeds). cross_dock has not been looked at, so
+it is still clean for the held-out evaluation; keep it that way until the thresholds are
+frozen.
+
+**First development numbers** (not for the paper: these are the runs the thresholds were set
+on). 10 robots, 60 simulated minutes, all scenarios S2 to S9 (schedule seed 11, 10 per hour),
+`jam_fault_s:=0`, scored with `fleet_bench.score`:
+
+| Layout, planner | Monitor | Recall | Precision | Alerts per incident | Class macro-F1 | Root cause |
+|---|---|---|---|---|---|---|
+| factory_loop, zones | V2 monitor | 0.90 | 0.75 | 3.0 | 0.50 | 0.89 |
+| | Telemetry-only | 1.00 | 0.92 | 1.1 | 1.00 | 1.00 |
+| factory_loop, priority | V2 monitor | 1.00 | 0.57 | 2.7 | 0.50 | 0.90 |
+| | Telemetry-only | 1.00 | 0.85 | 1.1 | 1.00 | 1.00 |
+| narrow_aisle, zones | V2 monitor | 0.58 | 0.87 | 6.6 | 0.60 | 0.67 |
+| | Telemetry-only | 0.58 | 1.00 | 1.7 | 1.00 | 1.00 |
+| narrow_aisle, priority | V2 monitor | 0.64 | 0.91 | 16.4 | 0.67 | 0.83 |
+| | Telemetry-only | 0.64 | 0.82 | 1.3 | 0.65 | 1.00 |
+
+Median detection latency is about 3 s for V2 and 4.5 to 9 s for the telemetry-only
+detector (it waits for evidence to persist). Known misses: a merge-zone reservation ring
+where the robot waited for is behind it (invisible in telemetry: it looks like an
+obstruction), an obstacle hit while already in a queue, and S9 when the battery was already
+below 15 % (the injection then changes nothing; the schedule should skip it).
+
 ## Metrics
 
 `fleet_bench.score` reports event recall over non-benign incidents, alert precision, F1,
@@ -99,6 +167,6 @@ peak alerts in any 10-minute window (ISA 18.2 calls more than 10 per operator a 
 
 ## Still to build
 
-- The telemetry-only reference detector and baselines B1 to B5, each reading
-  `telemetry.jsonl` and writing `alerts.jsonl`.
+- Baselines B1 to B5, each reading `telemetry.jsonl` and writing `alerts.jsonl` like the
+  reference detector.
 - A batch runner for the full grid (layouts × fleet sizes × policies × seeds).

@@ -79,3 +79,13 @@ def test_cli(tmp_path, kind):
     assert main(["--incidents", str(i), "--alerts", str(a), "--robots", "10", "--hours", "1",
                  "--json", str(out)]) == 0
     assert json.loads(out.read_text())["detected"] == 1
+
+
+def test_blaming_any_robot_at_the_cause_is_right():
+    pair = Incident("i9", "livelock", 100, 200, "", ("r1", "r2", "r3"), "injected",
+                    roots=("r1", "r2"))
+    s = score([pair], [Alert(110, "r2", "livelock")], robots=10, hours=1)
+    assert s["root_cause_accuracy"] == 1.0
+    s = score([pair], [Alert(110, "r3", "livelock")], robots=10, hours=1)
+    assert s["root_cause_accuracy"] == 0.0
+    assert Incident.from_dict(json.loads(json.dumps(pair.to_dict()))) == pair
