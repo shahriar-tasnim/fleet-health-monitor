@@ -7,6 +7,7 @@ name = "fleet_bench"
 version = "0.1.0"
 description = "ROS-free benchmark harness: telemetry tap, incident schedule, ground-truth labels, scoring"
 requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
 
 [project.optional-dependencies]
 test = ["pytest"]

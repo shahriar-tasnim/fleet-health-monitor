@@ -7,6 +7,7 @@
 ![Grafana](https://img.shields.io/badge/Grafana-Prometheus-F46800?logo=grafana&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-224%20passing-brightgreen)
 ![Coverage](https://img.shields.io/badge/core%20coverage-98%25-brightgreen)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 A ROS 2 health monitor for a fleet of warehouse robots: it watches every robot's heartbeat,
 detects seven kinds of fault (including traffic jams), and shows the fleet live in Grafana,
@@ -543,3 +544,7 @@ docs/runbooks/         one runbook per fault
 docs/demo/             README demo GIFs and V2 result cards
 docker/                test image
 ```
+
+## License
+
+[Apache License 2.0](LICENSE), the same licence the ROS 2 packages already declare.
