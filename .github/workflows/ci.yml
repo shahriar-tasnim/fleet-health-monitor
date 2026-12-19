@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install fleet_core, fleet_bench, coverage and the linter
-        run: pip install -e "fleet_core[test]" -e "fleet_bench[test]" pytest-cov==7.1.0 ruff==0.17.6
+        run: pip install -e "fleet_core[test]" -e "fleet_bench[test,ml]" pytest-cov==7.1.0 ruff==0.17.6
       - name: Lint
         run: ruff check .
       - name: Run tests with coverage
