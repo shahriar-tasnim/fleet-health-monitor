@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install fleet_core, fleet_bench, coverage and the linter
-        run: pip install -e "fleet_core[test]" -e "fleet_bench[test]" pytest-cov==7.1.0 ruff==0.17.6
+        run: pip install -e "fleet_core[test]" -e "fleet_bench[test,ml]" pytest-cov==7.1.0 ruff==0.17.6
       - name: Lint
         run: ruff check .
       - name: Run tests with coverage
@@ -22,6 +22,10 @@ jobs:
       - name: Run benchmark harness tests
         working-directory: fleet_bench
         run: python -m pytest -q --cov=fleet_bench --cov-report=term-missing
+      - name: Run the fast offline runner (real fleet code, no ROS)
+        run: |
+          pip install -r requirements.txt pyyaml   # PyYAML comes with ROS otherwise
+          python -m pytest -q fleet_fastsim/tests
 
   docker:
     runs-on: ubuntu-24.04

@@ -11,12 +11,15 @@ license = {text = "Apache-2.0"}
 
 [project.optional-dependencies]
 test = ["pytest"]
+ml = ["scikit-learn>=1.3"]    # B4 (Isolation Forest); brings scipy for the grid statistics
 
 [project.scripts]
 fleet-bench-schedule = "fleet_bench.scenarios:main"
 fleet-bench-label = "fleet_bench.labels:main"
 fleet-bench-score = "fleet_bench.score:main"
 fleet-bench-detect = "fleet_bench.detector:main"
+fleet-bench-baseline = "fleet_bench.baselines:main"
+fleet-bench-grid = "fleet_bench.grid:main"
 
 [tool.setuptools]
 packages = ["fleet_bench"]
