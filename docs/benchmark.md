@@ -215,7 +215,7 @@ monitor against the reference detector on per-run F1.
 `fleet_fastsim` runs the real fleet code (robot nodes with MuJoCo physics, the V2 monitor,
 the dispatcher, bench_recorder and bench_injector, all from `ros2_ws/src` and `fleet_core`)
 in one process on a simulated clock. Only `rclpy` and the message types are replaced, by
-small stand-ins in `fleet_fastsim/fakeros`. It needs `requirements.txt`, not ROS.
+small stand-ins in `fleet_fastsim/fakeros`. It needs `requirements.txt` and PyYAML (`pip install pyyaml`; a ROS install already has it), not ROS.
 
 ```bash
 python -m fleet_fastsim.run --layout factory_loop --robots 10 --traffic zones \
