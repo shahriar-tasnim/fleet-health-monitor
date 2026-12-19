@@ -22,6 +22,10 @@ jobs:
       - name: Run benchmark harness tests
         working-directory: fleet_bench
         run: python -m pytest -q --cov=fleet_bench --cov-report=term-missing
+      - name: Run the fast offline runner (real fleet code, no ROS)
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q fleet_fastsim/tests
 
   docker:
     runs-on: ubuntu-24.04

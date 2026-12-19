@@ -2,17 +2,19 @@
 
     python -m fleet_bench.grid plan --out grid --layouts factory_loop narrow_aisle cross_dock \
         --robots 10 15 20 --policies zones priority --seeds 1-10 --hours 2
-    python -m fleet_bench.grid run --out grid --jobs 2        # needs ROS 2 and the workspace
+    python -m fleet_bench.grid run --out grid --jobs 8        # fast offline runner, no ROS
+    python -m fleet_bench.grid run --out grid --jobs 2 --backend ros   # real ROS 2, real time
     python -m fleet_bench.grid score --out grid --jobs 8      # no ROS: label, detect, score
     python -m fleet_bench.grid summary --out grid             # grid/summary.md, summary.csv
 
 plan writes grid/plan.json and, per run, grid/runs/<id>/schedule.json and run.sh. Every
 (layout, robots, policy) also gets one fault-free "train" run, which B4 fits on.
 
-run executes the run.sh of every run that has no telemetry yet. Each job gets its own
-ROS_DOMAIN_ID, the monitor's recovery is off (jam_fault_s:=0) and the web, metrics and
-alert outputs are off, so jobs do not see each other. Runs take their simulated length in
-wall time.
+run does every run that is not done yet. The default backend, fast, uses fleet_fastsim:
+the real fleet code on a simulated clock, about 10 times faster than real time per job at
+10 robots. The ros backend executes each run's run.sh: real ROS 2, real time, each job
+under its own ROS_DOMAIN_ID. Both run the monitor with its recovery off (jam_fault_s:=0)
+and write the same files.
 
 score labels each run (fleet_bench.labels), produces alerts for every monitor, and scores
 them (fleet_bench.score) into grid/results.csv. Monitors: V2 (the existing monitor's
@@ -118,19 +120,40 @@ def _load_plan(out):
 
 
 # ---- run ----------------------------------------------------------------------------------
+def repo_root():
+    """The repository checkout (for fleet_fastsim): $FLEET_REPO, or where this file lives."""
+    root = os.environ.get("FLEET_REPO") or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if not os.path.isdir(os.path.join(root, "fleet_fastsim")):
+        raise SystemExit(f"fleet_fastsim not found under {root}: set FLEET_REPO to the checkout")
+    return root
+
+
 def _run_one(args):
-    d, domain = args
-    env = {**os.environ, "ROS_DOMAIN_ID": str(domain)}
-    return subprocess.run(["bash", os.path.join(d, "run.sh")], env=env, check=False).returncode
+    d, domain, r, backend = args
+    d = os.path.abspath(d)
+    if backend == "ros":
+        env = {**os.environ, "ROS_DOMAIN_ID": str(domain)}
+        return subprocess.run(["bash", os.path.join(d, "run.sh")], env=env,
+                              check=False).returncode
+    root = repo_root()
+    env = {**os.environ, "PYTHONPATH": root + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    with open(os.path.join(d, "fastsim.log"), "w", encoding="utf-8") as log:
+        return subprocess.run(
+            [sys.executable, "-m", "fleet_fastsim.run", "--layout", r["layout"],
+             "--robots", str(r["robots"]), "--traffic", r["policy"],
+             "--schedule", os.path.join(d, "schedule.json"), "--out", d],
+            env=env, cwd=root, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
 
 
-def run(out, jobs=1, only=None):
+def run(out, jobs=1, only=None, backend="fast"):
     todo = [r for r in _load_plan(out)
             if not os.path.exists(os.path.join(out, "runs", r["id"], "done"))
             and (only is None or r["id"] in only)]
     print(f"{len(todo)} runs to do, {jobs} at a time")
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        args = [(os.path.join(out, "runs", r["id"]), 1 + k % 200) for k, r in enumerate(todo)]
+        args = [(os.path.join(out, "runs", r["id"]), 1 + k % 200, r, backend)
+                for k, r in enumerate(todo)]
         for r, code in zip(todo, pool.map(_run_one, args), strict=True):
             print(f"{r['id']}: {'ok' if code == 0 else f'exit {code}'}")
 
@@ -318,6 +341,7 @@ def main(argv=None):
     r.add_argument("--out", required=True)
     r.add_argument("--jobs", type=int, default=1)
     r.add_argument("--only", nargs="*")
+    r.add_argument("--backend", choices=["fast", "ros"], default="fast")
     s = sub.add_parser("score")
     s.add_argument("--out", required=True)
     s.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
@@ -333,7 +357,7 @@ def main(argv=None):
         print(f"{len(real)} runs + {len(runs) - len(real)} fault-free train runs, "
               f"{hours:.0f} simulated hours -> {a.out}/plan.json")
     elif a.cmd == "run":
-        run(a.out, a.jobs, set(a.only) if a.only else None)
+        run(a.out, a.jobs, set(a.only) if a.only else None, a.backend)
     elif a.cmd == "score":
         score_grid(a.out, a.jobs, a.monitors)
     else:

@@ -536,6 +536,7 @@ not answer the launch test.
 ```
 fleet_core/            fault logic and alert rules, no ROS (detectors, health records, alerts, demo)
 fleet_bench/           benchmark harness, no ROS: telemetry tap, schedules, labels, scoring, detector, baselines, grid
+fleet_fastsim/         fast offline runner: the real fleet code on a simulated clock, no ROS
 ros2_ws/src/           ROS 2 packages (interfaces, monitor, sim, bringup)
 telemetry/             docker compose: Prometheus, Grafana (dashboards provisioned), Mosquitto, ntfy
 tools/                 measure_latency.py, make_floor_map.py

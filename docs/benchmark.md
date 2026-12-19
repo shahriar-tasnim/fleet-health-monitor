@@ -194,23 +194,45 @@ gives no numeric gate values; ours are in `B5Config` (α = 0.01, stall rate 0.1 
 
 ```bash
 python -m fleet_bench.grid plan --out grid --robots 10 15 20 --seeds 1-10 --hours 2
-python -m fleet_bench.grid run --out grid --jobs 2        # ROS 2 sourced; one run.sh per run
+python -m fleet_bench.grid run --out grid --jobs 8        # fast offline runner, no ROS needed
+python -m fleet_bench.grid run --out grid --jobs 2 --backend ros   # or real ROS 2, real time
 python -m fleet_bench.grid score --out grid --jobs 8      # no ROS
 python -m fleet_bench.grid summary --out grid             # grid/summary.md and summary.csv
 ```
 
 `plan` also adds one fault-free 20-minute run per layout, size and policy, which B4 fits
-on. Each run's `run.sh` starts the fleet with `jam_fault_s:=0` and its web, metrics and alert
-outputs off, under its own `ROS_DOMAIN_ID`, records, injects, and stops. `score` labels each
+on. `run` uses the fast offline runner by default (below). With `--backend ros` it executes
+each run's `run.sh` instead, which starts the real ROS fleet with `jam_fault_s:=0` and its
+web, metrics and alert outputs off, under its own `ROS_DOMAIN_ID`, records, injects, and
+stops. `score` labels each
 run and scores V2, the reference detector, B1 and B2 at every timeout, B3, B4 and B5 into
 `results.csv`. `summary` reports mean ± 95 % CI over seeds per layout, policy and fleet size,
 B1 and B2 at their best timeout per layout, and (with scipy) a paired Wilcoxon test of each
 monitor against the reference detector on per-run F1.
 
-**Compute.** The ROS fleet runs in real time, so the full grid (180 runs × 2 h, plus 18
-training runs) is about 366 hours of wall time divided by the number of parallel jobs.
+## Fast offline runner
+
+`fleet_fastsim` runs the real fleet code (robot nodes with MuJoCo physics, the V2 monitor,
+the dispatcher, bench_recorder and bench_injector, all from `ros2_ws/src` and `fleet_core`)
+in one process on a simulated clock. Only `rclpy` and the message types are replaced, by
+small stand-ins in `fleet_fastsim/fakeros`. It needs `requirements.txt`, not ROS.
+
+```bash
+python -m fleet_fastsim.run --layout factory_loop --robots 10 --traffic zones \
+    --schedule $RUN/schedule.json --out $RUN
+```
+
+Per CPU core it runs about 10× faster than real time at 10 robots and about 4× at 20
+(robot-to-robot checks grow with fleet size). The full grid (180 runs × 2 h plus 18 training
+runs, 366 simulated hours) is roughly 60 CPU-hours: about 8 hours on an 8-core machine with
+`--jobs 8`. On ROS, in real time, it would be 366 hours divided by the parallel jobs.
+
+What differs from ROS: messages arrive at once and are never dropped, and nodes run one at a
+time in a fixed order, so a run is deterministic (the same schedule gives the same files).
+For the paper, run a few configurations with `--backend ros` as well and show that the
+scores agree, so a reviewer can see the shortcut does not change the result.
 
 ## Still to build
 
-- A faster-than-real-time runner, or a smaller grid (see Compute above).
+- A few real-ROS runs to check the fast runner against.
 - Freeze the detector's thresholds, then the held-out evaluation on cross_dock.
