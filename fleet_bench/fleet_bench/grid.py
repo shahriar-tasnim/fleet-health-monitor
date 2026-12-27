@@ -10,7 +10,8 @@
 plan writes grid/plan.json and, per run, grid/runs/<id>/schedule.json and run.sh. Every
 (layout, robots, policy) also gets one fault-free "train" run, which B4 fits on.
 
-run does every run that is not done yet. The default backend, fast, uses fleet_fastsim:
+run does every run that is not done yet. A run that was interrupted starts again from
+nothing: what it left behind is deleted first, and score ignores runs that are not done. The default backend, fast, uses fleet_fastsim:
 the real fleet code on a simulated clock, about 10 times faster than real time per job at
 10 robots. The ros backend executes each run's run.sh: real ROS 2, real time, each job
 under its own ROS_DOMAIN_ID. Both run the monitor with its recovery off (jam_fault_s:=0)
@@ -47,6 +48,9 @@ METRICS = ("recall", "precision", "f1", "latency_median_s", "false_alarms_per_ro
            "classification_macro_f1", "root_cause_accuracy", "alerts_per_detected_incident",
            "peak_alerts_per_10min")
 COOLDOWN_S = 120.0
+# What a run and its scoring write. Not schedule.json or run.sh: those come from plan.
+RUN_OUTPUTS = ("telemetry.jsonl", "privileged.jsonl", "events.jsonl", "applied.jsonl",
+               "fastsim.json", "incidents.json", "done")
 
 
 def _seeds(spec):
@@ -78,7 +82,7 @@ REC=$!
 {injector}
 wait $REC
 kill -INT $FLEET; sleep 10; kill $FLEET 2>/dev/null   # ros2 launch stops its nodes on SIGINT
-touch done
+[ -s telemetry.jsonl ] && touch done        # nothing recorded: not done, run it again
 """
 INJECTOR = ("ros2 run fleet_sim bench_injector --ros-args -p schedule:=schedule.json "
             "-p out_dir:=. > injector.log 2>&1")
@@ -129,9 +133,17 @@ def repo_root():
     return root
 
 
+def clear_outputs(d):
+    """Delete what an interrupted run left in d; its schedule.json and run.sh stay."""
+    for name in os.listdir(d):
+        if name in RUN_OUTPUTS or (name.startswith("alerts_") and name.endswith(".jsonl")):
+            os.remove(os.path.join(d, name))
+
+
 def _run_one(args):
     d, domain, r, backend = args
     d = os.path.abspath(d)
+    clear_outputs(d)
     if backend == "ros":
         env = {**os.environ, "ROS_DOMAIN_ID": str(domain)}
         return subprocess.run(["bash", os.path.join(d, "run.sh")], env=env,
@@ -182,8 +194,8 @@ def alerts_for(name, d, records, train_records=None):
 def _score_one(args):
     out, r, monitors = args
     d = os.path.join(out, "runs", r["id"])
-    if r["train"] or not os.path.exists(os.path.join(d, "telemetry.jsonl")):
-        return []
+    if r["train"] or not os.path.exists(os.path.join(d, "done")):
+        return []                                       # not run yet, or interrupted
     inc_path = os.path.join(d, "incidents.json")
     if not os.path.exists(inc_path):
         applied = [Injection.from_dict(x) for x in read_jsonl(os.path.join(d, "applied.jsonl"))] \
@@ -196,7 +208,7 @@ def _score_one(args):
     records = read_jsonl(os.path.join(d, "telemetry.jsonl"))
     train_dir = os.path.join(out, "runs", run_id(r["layout"], r["robots"], r["policy"], None))
     train_path = os.path.join(train_dir, "telemetry.jsonl")
-    train = read_jsonl(train_path) if os.path.exists(train_path) else None
+    train = read_jsonl(train_path) if os.path.exists(os.path.join(train_dir, "done")) else None
     rows = []
     for name in monitors:
         alerts = alerts_for(name, d, records, train)

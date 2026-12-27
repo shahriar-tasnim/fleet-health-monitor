@@ -23,7 +23,7 @@ import json
 from dataclasses import dataclass
 
 from .labels import Incident
-from .scenarios import BENIGN, COMMS_LOSS, ESTOP, SINGLE_FAULT
+from .scenarios import BENIGN, COMMS_LOSS, ESTOP, SINGLE_FAULT, SINGLE_STOP
 from .vda import read_jsonl
 
 UNCLASSIFIED = "unclassified"
@@ -45,7 +45,7 @@ class Alert:
 # The existing V2 monitor's fault types, as benchmark classes. JAM and NO_PROGRESS say that
 # something is stuck but not why, so they count as detected but unclassified.
 V2_FAULT_LABEL = {
-    "MOTOR_STALL": SINGLE_FAULT, "SENSOR_FREEZE": SINGLE_FAULT, "LOW_BATTERY": SINGLE_FAULT,
+    "MOTOR_STALL": SINGLE_STOP, "SENSOR_FREEZE": SINGLE_FAULT, "LOW_BATTERY": SINGLE_FAULT,
     "ESTOP": ESTOP, "HEARTBEAT_TIMEOUT": COMMS_LOSS, "JAM": "", "NO_PROGRESS": "",
 }
 

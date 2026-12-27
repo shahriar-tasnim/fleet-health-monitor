@@ -206,6 +206,7 @@ class RobotNode(Node):
         msg.robot_id, msg.task_id, msg.state = self.robot_id, r.task_id, r.state
         msg.carrying, msg.cargo, msg.destination = r.carrying, r.cargo, r.destination
         msg.plan_node, msg.battery_pct = r.plan_node, float(self.battery_pct)
+        msg.last_node, msg.nodes = r.last_node, list(r.queue)
         self.status_pub.publish(msg)
         self.last_status = (r.task_id, r.state, r.carrying)
 

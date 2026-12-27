@@ -64,7 +64,7 @@ def test_v2_health_events_become_alerts():
         {"robot": "r2", "fault": "JAM", "detail": "raised", "stamp": 7.0},
         {"robot": "r3", "fault": None, "detail": "state change", "stamp": 8.0},
     ]
-    assert alerts_from_health_events(rows) == [Alert(5.0, "r1", "single_fault"),
+    assert alerts_from_health_events(rows) == [Alert(5.0, "r1", "single_robot_stop"),
                                                Alert(7.0, "r2", "")]
 
 

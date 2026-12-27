@@ -2,8 +2,8 @@
 
     python -m fleet_bench.detector --telemetry telemetry.jsonl --out alerts.jsonl
 
-It reads only the VDA 5050-shaped state records (fleet_bench.vda): pose, velocity, the
-`driving` flag, battery and safetyState. It never sees blocked_by, zone claims or routes, so
+It reads only the VDA 5050-shaped state records (fleet_bench.vda): pose, velocity,
+battery and safetyState. It never sees blocked_by, zone claims or routes, so
 it works the same whatever traffic planner the fleet runs.
 
 How it works, every `tick_s` of telemetry time:
@@ -18,14 +18,14 @@ How it works, every `tick_s` of telemetry time:
 4. Incidents, each raised once, on the robot to blame:
    - comms_loss: the robot went silent.
    - estop: safetyState reports an E-stop (robots stopping nearby join the same incident).
-   - single_fault: told to drive but not moving (`stall_s`); a sudden battery drop or a
-     battery going below `battery_low_pct` (off by default); or the head of a queue stopped facing against the normal traffic
-     direction.
+   - single_fault: a sudden battery drop, or a battery going below `battery_low_pct` (off
+     by default).
    - deadlock: a cycle in the wait-for graph that lasts `cycle_s`. Blame goes to the robot
      in the cycle that faces most against the normal traffic direction.
    - livelock: a robot that keeps moving but gets nowhere (`loop_window_s`).
-   - obstruction: the head of a queue (or a lone robot) stopped for `obstruction_s` with
-     nothing in front, not charging and not giving way.
+   - single_robot_stop: the head of a queue (or a lone robot) stopped for `lone_stop_s`
+     with nobody in front, not charging and not giving way. The cause (jammed motor, or
+     something in its way) does not show in the telemetry, so the class does not claim one.
    Congestion (a queue whose head is moving, or giving way) raises nothing.
 
 A new alert is held back while an active incident already covers the robot (it is its root,
@@ -38,7 +38,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 
-from .scenarios import COMMS_LOSS, DEADLOCK, ESTOP, LIVELOCK, OBSTRUCTION, SINGLE_FAULT
+from .scenarios import COMMS_LOSS, DEADLOCK, ESTOP, LIVELOCK, SINGLE_FAULT, SINGLE_STOP
 from .vda import read_jsonl
 
 
@@ -51,13 +51,11 @@ class Config:
     ahead_m: float = 1.2            # a robot this close in front is what we wait for
     ahead_cos: float = 0.5          # "in front": within 60 degrees of our heading
     yield_m: float = 2.0            # a moving robot this close: we may be giving way to it
-    stall_s: float = 5.0            # told to drive but not moving
     battery_drop_pct: float = 10.0  # battery falls this much between two reports
     battery_low_pct: float = 0.0    # or goes below this (0 = off: in the sim, healthy robots
                                     # queueing for the dock often go below 20 %)
     cycle_s: float = 10.0           # wait-for cycle lasting this long: deadlock
-    obstruction_s: float = 15.0     # head of a queue stopped this long for no visible reason
-    against_cos: float = -0.3       # facing against traffic: heading . flow below this
+    lone_stop_s: float = 15.0       # head of a queue stopped this long for no visible reason
     loop_window_s: float = 20.0     # livelock: over this window ...
     loop_path_m: float = 1.0        # ... drove at least this far ...
     loop_net_m: float = 0.4         # ... but ended up no further than this from the start
@@ -79,12 +77,11 @@ class _Robot:
     y: float = 0.0
     theta: float = 0.0
     speed: float = 0.0
-    driving: bool = False
+    charging: bool = False
     estop: bool = False
     battery: float = 100.0
     battery_prev: float = 100.0
     stopped_since: float = None
-    stalled_since: float = None
     track: deque = None             # (t, x, y, path) for the livelock window
     path: float = 0.0               # path length driven so far
     heading_vs_flow: float = 0.0    # recent average of (direction driven . normal traffic)
@@ -141,7 +138,7 @@ class Detector:
             r.track.popleft()
         r.t, r.x, r.y, r.theta = t, x, y, float(pos["theta"])
         r.speed = math.hypot(float(vel["vx"]), float(vel["vy"]))
-        r.driving = bool(rec.get("driving"))
+        r.charging = bool(rec["batteryState"].get("charging"))
         r.estop = rec.get("safetyState", {}).get("eStop", "NONE") != "NONE"
         battery = float(rec["batteryState"]["batteryCharge"])
         r.battery_prev, r.battery = (r.battery if r.seen_t >= 0 else battery), battery
@@ -149,10 +146,6 @@ class Detector:
             r.stopped_since = t if r.stopped_since is None else r.stopped_since
         else:
             r.stopped_since = None
-        if r.driving and r.speed < self.c.stop_speed:
-            r.stalled_since = t if r.stalled_since is None else r.stalled_since
-        else:
-            r.stalled_since = None
         if r.speed > self.c.flow_min_speed:
             ux, uy = float(vel["vx"]) / r.speed, float(vel["vy"]) / r.speed
             cell = self.flow[self._cell(x, y)]
@@ -219,7 +212,7 @@ class Detector:
     def _raise(self, label, root, t, members=(), edges=None, check_covered=True, direct=False):
         """Open an incident and return its alert, unless one already covers it.
 
-        direct: the robot itself shows it (silent, E-stop, stalled, battery drop), so the
+        direct: the robot itself shows it (silent, E-stop, battery drop), so the
         re-arm hold-off after an earlier incident does not apply."""
         if check_covered and self._covered(root, edges or {}):
             for inc in self.incidents:
@@ -284,11 +277,8 @@ class Detector:
 
         for rid in sorted(live):
             r = live[rid]
-            if r.estop:
-                if not self._join(ESTOP, rid, now, c.estop_join_m):
-                    self._raise(ESTOP, rid, now, check_covered=False, direct=True)
-            elif r.stalled_since is not None and now - r.stalled_since >= c.stall_s:
-                self._raise(SINGLE_FAULT, rid, now, check_covered=False, direct=True)
+            if r.estop and not self._join(ESTOP, rid, now, c.estop_join_m):
+                self._raise(ESTOP, rid, now, check_covered=False, direct=True)
 
         self._cycles(real, stopped, live, now)
         self._livelocks(live, now, real)
@@ -322,7 +312,7 @@ class Detector:
             _t0, x0, y0, p0 = r.track[0]
             path = r.track[-1][3] - p0
             far = max(math.dist((x0, y0), (x, y)) for _, x, y, _ in r.track)
-            if path >= c.loop_path_m and far <= c.loop_net_m and r.driving \
+            if path >= c.loop_path_m and far <= c.loop_net_m \
                     and not self._join(LIVELOCK, rid, now, c.loop_join_m):
                 self._raise(LIVELOCK, rid, now, edges=real)
 
@@ -333,14 +323,10 @@ class Detector:
             if rid in edges:
                 continue                       # waits for someone, or gives way
             r = live[rid]
-            if r.estop or r.driving or r.battery > r.battery_prev:
-                continue                       # E-stop / stall handled above; charging
-            if now - r.stopped_since < c.obstruction_s:
-                continue
-            if self._against(r) < c.against_cos:
-                self._raise(SINGLE_FAULT, rid, now, edges=real)
-            else:
-                self._raise(OBSTRUCTION, rid, now, edges=real)
+            if r.estop or r.charging:
+                continue                       # E-stop handled above
+            if now - r.stopped_since >= c.lone_stop_s:
+                self._raise(SINGLE_STOP, rid, now, edges=real)
 
     def _expire(self, now, silent, stopped, live):
         c = self.c

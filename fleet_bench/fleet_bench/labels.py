@@ -25,7 +25,7 @@ import json
 import os
 from dataclasses import asdict, dataclass, field
 
-from .scenarios import CONGESTION, DEADLOCK, SINGLE_FAULT, Injection
+from .scenarios import CONGESTION, DEADLOCK, SINGLE_STOP, Injection
 from .vda import read_jsonl
 
 
@@ -153,8 +153,8 @@ class Labeller:
         for i in self.inj:
             end = min(max(i.t_off, self.inj_last[i.iid]), i.t_off + self.drain_s)
             # A wrong-way robot (S2) that met nobody head-on only blocked the lane: no ring,
-            # so not a deadlock. It is a fault of that one robot.
-            label = SINGLE_FAULT if i.label == DEADLOCK and not self.inj_ring[i.iid] else i.label
+            # so not a deadlock. It is a stop of that one robot.
+            label = SINGLE_STOP if i.label == DEADLOCK and not self.inj_ring[i.iid] else i.label
             out.append(Incident(i.iid, label, i.t_on, end, i.robots[0] if len(i.robots) == 1
                                 else "", tuple(sorted(self.inj_affected[i.iid], key=_order)),
                                 "injected", i.sid, self.inj_ring[i.iid],

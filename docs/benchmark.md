@@ -15,11 +15,19 @@ fleet ──► bench_recorder ──► privileged.jsonl ──────┘ 
 ## The rule that keeps it fair
 
 A monitor under test reads **only `telemetry.jsonl`**: one VDA 5050 v2.1-shaped `state`
-record per heartbeat (pose, velocity, driving, battery, errors, safetyState). It must never
+record per heartbeat (pose, velocity, driving, battery and charging, order progress, errors,
+safetyState). It must never
 read `privileged.jsonl`, which carries each robot's own `blocked_by` (from the merge locks
 and queue logic). The labeller uses that to build ground truth. The existing V2 jam detector
 reads `blocked_by` directly, so as it stands it is the **Oracle** baseline, not a
 telemetry-only one.
+
+`driving` means what VDA 5050 says: the vehicle is really moving or turning. It is not "told to
+move", so a robot with a jammed motor reports `driving: false`, just like one that waits.
+`orderId`, `lastNodeId` and `nodeStates` (the nodes still to drive to) come from the robot's own
+job status; a robot with no job that drives round the loop reports the order `roam`. The
+reference detector does not read these order fields; they are recorded so an ablation can
+measure how much they would add.
 
 ## Scenarios
 
@@ -28,17 +36,21 @@ telemetry-only one.
 | S1 | Transient merge congestion | congestion (benign) | order rate | found by the labeller, not injected |
 | S2 | Head-on deadlock | deadlock | `WRONG_WAY` (new) | ready |
 | S3 | Livelock (emulated) | livelock | `YIELD_LOOP` (new) on two neighbours | ready |
-| S4 | Breakdown in an aisle | single_fault | `MOTOR_STALL` | ready |
+| S4 | Breakdown in an aisle | single_robot_stop | `MOTOR_STALL` | ready |
 | S5 | Single-robot E-stop | estop | `ESTOP` | ready |
 | S6 | Zone E-stop | estop | `ESTOP` on every robot near one point | ready |
-| S7 | External obstruction | obstruction | `OBSTACLE` | ready |
+| S7 | External obstruction | single_robot_stop | `OBSTACLE` | ready |
 | S8 | Telemetry dropout | comms_loss | `TELEMETRY_DROPOUT` (new) | ready |
 | S9 | Battery drop | single_fault | `LOW_BATTERY` | ready |
+
+S4 and S7 share one class. With `driving` as the standard defines it, a jammed motor and an
+object in front of the robot give the same telemetry: a robot that stands still for no visible
+reason. `sid` in incidents.json still tells them apart, for per-scenario recall.
 
 `WRONG_WAY` turns a robot round to drive against the lane until it meets another robot
 head-on; both stop and each waits for the other, a real circular wait. If no robot comes the
 other way before the injection ends, the robot only blocks the lane: the labeller sees no
-waiting ring and labels the incident `single_fault` instead of `deadlock` (`ring` in
+waiting ring and labels the incident `single_robot_stop` instead of `deadlock` (`ring` in
 incidents.json says which happened).
 
 `YIELD_LOOP` makes a robot edge forward and back off by the same distance every 1.5 s. It is
@@ -121,14 +133,14 @@ Every 0.5 s of telemetry it:
 |---|---|---|
 | comms_loss | no reports for 3 s | the silent robot |
 | estop | `safetyState.eStop` set (E-stops within 5 m join the first) | first robot to stop |
-| single_fault | `driving` but not moving for 5 s; battery falls 10 points at once (or goes below `battery_low_pct`, off by default); or heads a queue facing against the traffic | that robot |
+| single_fault | battery falls 10 points at once (or goes below `battery_low_pct`, off by default) | that robot |
 | deadlock | a cycle in the wait-for graph for 10 s | the robot in the cycle going most against the traffic |
 | livelock | kept moving for 20 s but stayed within 0.4 m | that robot (others within 3 m join) |
-| obstruction | stopped 15 s with nobody in front, not giving way, not charging | that robot |
+| single_robot_stop | stopped 15 s with nobody in front, not giving way, not charging | that robot |
 
 A queue whose head is moving or giving way is congestion: no alert. A robot that an active
 incident already explains (its root, or waiting on it through the graph) raises nothing
-new, and a root whose inferred incident just ended raises no new inferred one for 60 s (silence, E-stop, stall and battery drop always raise). All thresholds are in
+new, and a root whose inferred incident just ended raises no new inferred one for 60 s (silence, E-stop and battery drop always raise). All thresholds are in
 `Config` and can be overridden with `--config file.json`, for the threshold sweeps. The CLI
 also prints CPU time per tick for the cost metric.
 
@@ -137,8 +149,9 @@ narrow_aisle only (seed 11 and earlier smoke seeds). cross_dock has not been loo
 it is still clean for the held-out evaluation; keep it that way until the thresholds are
 frozen.
 
-**First development numbers** (not for the paper: these are the runs the thresholds were set
-on). 10 robots, 60 simulated minutes, all scenarios S2 to S9 (schedule seed 11, 10 per hour),
+**First development numbers** (out of date, and not for the paper: these are the runs the
+thresholds were set on, and they were made while `driving` still meant "told to move" and
+motor stalls had their own class). 10 robots, 60 simulated minutes, all scenarios S2 to S9 (schedule seed 11, 10 per hour),
 `jam_fault_s:=0`, scored with `fleet_bench.score`:
 
 | Layout, planner | Monitor | Recall | Precision | Alerts per incident | Class macro-F1 | Root cause |
@@ -204,7 +217,13 @@ python -m fleet_bench.grid summary --out grid             # grid/summary.md and 
 on. `run` uses the fast offline runner by default (below). With `--backend ros` it executes
 each run's `run.sh` instead, which starts the real ROS fleet with `jam_fault_s:=0` and its
 web, metrics and alert outputs off, under its own `ROS_DOMAIN_ID`, records, injects, and
-stops. `score` labels each
+stops.
+
+An interrupted run (crash, power cut, Ctrl-C) has no `done` file. `run` starts it again from
+nothing, deleting what it left behind, and `score` skips it until it is done. Grids planned
+before the `single_robot_stop` class existed carry the old labels: plan them again.
+
+`score` labels each
 run and scores V2, the reference detector, B1 and B2 at every timeout, B3, B4 and B5 into
 `results.csv`. `summary` reports mean ± 95 % CI over seeds per layout, policy and fleet size,
 B1 and B2 at their best timeout per layout, and (with scipy) a paired Wilcoxon test of each

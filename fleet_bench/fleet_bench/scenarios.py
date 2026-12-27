@@ -23,8 +23,12 @@ from dataclasses import asdict, dataclass
 
 # Incident classes a monitor can be scored on. CONGESTION is benign: it should not page.
 CONGESTION, DEADLOCK, LIVELOCK = "congestion", "deadlock", "livelock"
-SINGLE_FAULT, ESTOP, OBSTRUCTION, COMMS_LOSS = "single_fault", "estop", "obstruction", "comms_loss"
-LABELS = (CONGESTION, DEADLOCK, LIVELOCK, SINGLE_FAULT, ESTOP, OBSTRUCTION, COMMS_LOSS)
+# SINGLE_STOP: one robot stands still and holds up the rest. A jammed motor and something
+# dropped in front of the robot are one class, because the VDA 5050 state looks the same.
+# SINGLE_FAULT: a fault inside one robot that shows directly (battery, reported error).
+SINGLE_STOP, SINGLE_FAULT = "single_robot_stop", "single_fault"
+ESTOP, COMMS_LOSS = "estop", "comms_loss"
+LABELS = (CONGESTION, DEADLOCK, LIVELOCK, SINGLE_STOP, SINGLE_FAULT, ESTOP, COMMS_LOSS)
 BENIGN = frozenset({CONGESTION})
 
 
@@ -47,13 +51,13 @@ CATALOGUE = {s.sid: s for s in (
              "One robot drives against the lane until it meets another head-on."),
     Scenario("S3", "Livelock (emulated)", LIVELOCK, "YIELD_LOOP", False, True,
              "Two neighbours keep edging forward and backing off; no net progress.", pick=2),
-    Scenario("S4", "Breakdown in an aisle", SINGLE_FAULT, "MOTOR_STALL", False, True,
+    Scenario("S4", "Breakdown in an aisle", SINGLE_STOP, "MOTOR_STALL", False, True,
              "Wheels jam; the robots behind queue up."),
     Scenario("S5", "Single-robot E-stop", ESTOP, "ESTOP", False, True,
              "One E-stop; the robots behind queue up."),
     Scenario("S6", "Zone E-stop", ESTOP, "ESTOP", True, True,
              "Every robot near one point is E-stopped at the same moment."),
-    Scenario("S7", "External obstruction", OBSTRUCTION, "OBSTACLE", False, True,
+    Scenario("S7", "External obstruction", SINGLE_STOP, "OBSTACLE", False, True,
              "Something is dropped in front of a robot; nothing is broken."),
     Scenario("S8", "Telemetry dropout", COMMS_LOSS, "TELEMETRY_DROPOUT", False, True,
              "Status reports stop while the robot keeps driving; must not be called a jam."),

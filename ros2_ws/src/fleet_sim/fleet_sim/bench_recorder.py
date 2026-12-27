@@ -17,7 +17,7 @@ import os
 
 import rclpy
 from fleet_bench.vda import JsonlWriter, TelemetryTap, privileged_record
-from fleet_interfaces.msg import HealthEvent, Heartbeat
+from fleet_interfaces.msg import HealthEvent, Heartbeat, TaskStatus
 from geometry_msgs.msg import PoseStamped
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -43,6 +43,7 @@ class BenchRecorder(Node):
                                durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(PoseStamped, "/fleet/pose", self.on_pose, sensor_qos)
         self.create_subscription(Heartbeat, "/fleet/heartbeat", self.on_heartbeat, sensor_qos)
+        self.create_subscription(TaskStatus, "/fleet/task_status", self.on_status, 50)
         self.create_subscription(HealthEvent, "/fleet/events", self.on_event, event_qos)
         self.get_logger().info(f"recording benchmark run into {out}")
 
@@ -54,10 +55,16 @@ class BenchRecorder(Node):
         self.xy[msg.header.frame_id] = (p.x, p.y)
         self.tap.on_pose(msg.header.frame_id, self.now(), p.x, p.y, yaw_of(msg.pose.orientation))
 
+    def on_status(self, msg: TaskStatus):
+        # A robot with no job still drives round the loop. A VDA 5050 vehicle only moves on
+        # an order, so that drive is reported as one too.
+        order = "roam" if msg.state == "idle" and msg.nodes else msg.task_id
+        self.tap.on_status(msg.robot_id, order, msg.last_node, msg.nodes,
+                           msg.state == "charging")
+
     def on_heartbeat(self, msg: Heartbeat):
         t = self.now()
-        rec = self.tap.on_heartbeat(msg.robot_id, t, msg.battery_pct, msg.motion_commanded,
-                                    msg.estop)
+        rec = self.tap.on_heartbeat(msg.robot_id, t, msg.battery_pct, msg.estop)
         if rec is not None:
             self.telemetry.write(rec)
         x, y = self.xy.get(msg.robot_id, (None, None))

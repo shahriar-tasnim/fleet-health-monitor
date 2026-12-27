@@ -13,14 +13,14 @@ def rows(t0, t1, waits, step=0.5, robots=("r1", "r2", "r3", "r4")):
     return out
 
 
-def inj(robot="r1", t_on=10.0, t_off=40.0, sid="S4", label="single_fault"):
+def inj(robot="r1", t_on=10.0, t_off=40.0, sid="S4", label="single_robot_stop"):
     return Injection("i001", sid, label, "MOTOR_STALL", (robot,), t_on, t_off)
 
 
 def test_injected_incident_gets_queue_and_drain_time():
     data = rows(0, 9, {}) + rows(10, 50, {"r2": "r1", "r3": "r2"}) + rows(50.5, 80, {})
     (i,) = label_run(data, [inj()])
-    assert (i.label, i.root, i.source) == ("single_fault", "r1", "injected")
+    assert (i.label, i.root, i.source) == ("single_robot_stop", "r1", "injected")
     assert i.affected == ("r1", "r2", "r3")
     assert i.start == 10.0 and i.end == 50.0           # queue drained 10 s after removal
 
@@ -80,9 +80,9 @@ def test_ring_through_injected_robot_belongs_to_the_injection():
     assert i.ring and i.affected == ("r1", "r2", "r3") and i.source == "injected"
 
 
-def test_wrong_way_that_met_nobody_is_a_single_fault():
+def test_wrong_way_that_met_nobody_is_a_single_robot_stop():
     (i,) = label_run(rows(10, 60, {"r2": "r1"}), [inj(sid="S2", label="deadlock")])
-    assert not i.ring and i.label == "single_fault" and i.sid == "S2"
+    assert not i.ring and i.label == "single_robot_stop" and i.sid == "S2"
 
 
 def test_a_pair_injection_lists_both_robots_as_the_cause():

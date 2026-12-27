@@ -9,7 +9,7 @@ from fleet_bench import detector
 
 
 def run(robots, seconds, hz=2.0, config=None):
-    """robots: {id: f(t) -> dict(x, y, theta, v, driving, estop, battery) or None (silent)}."""
+    """robots: {id: f(t) -> dict(x, y, theta, v, estop, battery, charging) or None (silent)}."""
     recs, header = [], {}
     for k in range(int(seconds * hz)):
         t = k / hz
@@ -21,7 +21,8 @@ def run(robots, seconds, hz=2.0, config=None):
             header[rid] = header.get(rid, -1) + 1
             recs.append(state_record(rid, t, header[rid], s["x"], s["y"], th, v * math.cos(th),
                                      v * math.sin(th), 0.0, s.get("battery", 80.0),
-                                     s.get("driving", v != 0.0), s.get("estop", False)))
+                                     v != 0.0, s.get("estop", False),
+                                     charging=s.get("charging", False)))
     return detect(recs, config)
 
 
@@ -39,11 +40,15 @@ def test_healthy_traffic_raises_nothing():
     assert alerts == []
 
 
-def test_motor_stall_is_a_single_fault_on_that_robot():
-    alerts = run({"r1": lambda t: {"x": 1.0, "y": 0.0, "v": 0.0, "driving": t > 10},
+def test_a_robot_that_stops_for_no_visible_reason_is_a_single_robot_stop():
+    alerts = run({"r1": lambda t: {"x": min(0.3 * t, 3.0), "y": 0.0, "v": 0.3 if t < 10 else 0.0},
                   "r2": cruising(5.0)}, 60)
-    assert [(a["label"], a["root"]) for a in alerts] == [("single_fault", "r1")]
-    assert 15.0 <= alerts[0]["t"] <= 17.0                  # stall_s after it was told to drive
+    assert [(a["label"], a["root"]) for a in alerts] == [("single_robot_stop", "r1")]
+    assert 25.0 <= alerts[0]["t"] <= 27.0                  # lone_stop_s after it stopped
+
+
+def test_a_charging_robot_is_not_an_incident():
+    assert run({"r1": parked(1.0, 0.0, charging=True), "r2": cruising(5.0)}, 60) == []
 
 
 def test_zone_estop_is_one_incident():
@@ -59,12 +64,12 @@ def test_a_silent_robot_is_comms_loss_but_the_end_of_the_log_is_not():
     assert [(a["label"], a["root"]) for a in alerts] == [("comms_loss", "r1")]
 
 
-def test_queue_behind_a_blocked_robot_is_one_obstruction_on_the_head():
+def test_queue_behind_a_blocked_robot_is_one_incident_on_the_head():
     alerts = run({"head": parked(5.0, 0.0),
                   "q1": parked(4.2, 0.0),
                   "q2": parked(3.4, 0.0)}, 60)
-    assert [(a["label"], a["root"]) for a in alerts] == [("obstruction", "head")]
-    assert alerts[0]["t"] >= Config().obstruction_s
+    assert [(a["label"], a["root"]) for a in alerts] == [("single_robot_stop", "head")]
+    assert alerts[0]["t"] >= Config().lone_stop_s
 
 
 def test_giving_way_to_moving_traffic_is_not_an_incident():
@@ -99,7 +104,7 @@ def test_livelock_is_moving_but_going_nowhere():
     def dither(t):
         phase = int(t / 1.5) % 2
         x = 3.0 + (0.2 * ((t % 1.5) / 1.5) if phase == 0 else 0.2 - 0.2 * ((t % 1.5) / 1.5))
-        return {"x": x, "y": 0.0, "theta": 0.0, "v": 0.13 if phase == 0 else -0.13, "driving": True}
+        return {"x": x, "y": 0.0, "theta": 0.0, "v": 0.13 if phase == 0 else -0.13}
 
     alerts = run({"r1": dither, "r2": cruising(4.0)}, 60)
     assert [(a["label"], a["root"]) for a in alerts] == [("livelock", "r1")]
@@ -126,7 +131,7 @@ def test_cli_writes_alerts(tmp_path):
                                             True, False)) + "\n" for k in range(120))
     out = tmp_path / "alerts.jsonl"
     cfg = tmp_path / "cfg.json"
-    cfg.write_text(json.dumps({"stall_s": 2.0}))
+    cfg.write_text(json.dumps({"lone_stop_s": 2.0}))
     detector.main(["--telemetry", str(tel), "--out", str(out), "--config", str(cfg)])
     rows = [json.loads(line) for line in out.read_text().splitlines()]
-    assert rows[0]["label"] == "single_fault" and rows[0]["t"] < 5.0
+    assert rows[0]["label"] == "single_robot_stop" and rows[0]["t"] < 5.0

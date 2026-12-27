@@ -47,9 +47,10 @@ def test_score_and_summary_end_to_end(tmp_path):
                  privileged_record("r2", t, "", -1.0, False, 20.0, 0.0)]
     _write(d / "telemetry.jsonl", tel)
     _write(d / "privileged.jsonl", priv)
-    _write(d / "applied.jsonl", [{"iid": "i001", "sid": "S4", "label": "single_fault",
+    _write(d / "applied.jsonl", [{"iid": "i001", "sid": "S4", "label": "single_robot_stop",
                                   "fault": "MOTOR_STALL", "robots": ["r1"], "t_on": 60.0,
                                   "t_off": 120.0, "zone_radius_m": 0.0, "pick": 0}])
+    (d / "done").touch()
     (tmp_path / "plan.json").write_text(json.dumps({"runs": [
         {"id": rid, "layout": "toy", "robots": 2, "policy": "zones", "seed": 1,
          "train": False, "duration_s": 200.0}]}))
@@ -61,6 +62,24 @@ def test_score_and_summary_end_to_end(tmp_path):
     md = (tmp_path / "summary.md").read_text()
     assert "| toy | zones | 2 | ours |" in md
     assert md.count("B1@") == 1                         # only the best timeout is reported
+
+
+def test_an_interrupted_run_is_not_scored_and_starts_again_from_nothing(tmp_path, monkeypatch):
+    grid.plan(str(tmp_path), ["factory_loop"], [2], ["zones"], [1], 1.0)
+    d = tmp_path / "runs/factory_loop_r2_zones_s1"
+    left = ("telemetry.jsonl", "applied.jsonl", "incidents.json", "alerts_ours.jsonl")
+    for name in left:
+        (d / name).write_text("{}\n")
+    assert grid.score_grid(str(tmp_path), jobs=1, monitors=["ours"]) == []
+    seen = []
+
+    def fake_run(*_args, **_kwargs):
+        seen.append(sorted(p.name for p in d.iterdir()))
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr(grid.subprocess, "run", fake_run)
+    grid._run_one((str(d), 1, {"layout": "factory_loop", "robots": 2, "policy": "zones"}, "ros"))
+    assert seen == [["run.sh", "schedule.json"]]
 
 
 def test_best_timeout_is_chosen_per_layout():

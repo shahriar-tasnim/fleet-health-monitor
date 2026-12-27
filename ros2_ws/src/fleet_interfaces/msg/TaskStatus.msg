@@ -6,4 +6,6 @@ bool carrying
 string cargo
 string destination  # station or pad it is heading for
 string plan_node    # lane node its next plan starts from
+string last_node    # last lane node it reached
+string[] nodes      # lane nodes still to drive to, in order
 float32 battery_pct

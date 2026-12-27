@@ -25,6 +25,8 @@ def test_a_short_run_writes_what_a_ros_run_writes(tmp_path):
     tel = [json.loads(x) for x in (out / "telemetry.jsonl").read_text().splitlines()]
     assert {r["serialNumber"] for r in tel} == {"r1", "r2", "r3"}
     assert len(tel) >= 3 * 2 * 55                       # 2 Hz per robot
+    assert any(r["driving"] for r in tel) and any(not r["driving"] for r in tel)
+    assert any(r["nodeStates"] and r["lastNodeId"] and r["orderId"] for r in tel)
     estopped = [r["timestamp"] for r in tel
                 if r["serialNumber"] == "r2" and r["safetyState"]["eStop"] != "NONE"]
     assert estopped and 20.0 <= min(estopped) <= 21.0 and max(estopped) <= 41.0
