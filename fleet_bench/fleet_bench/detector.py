@@ -142,7 +142,7 @@ class Detector:
         r.estop = rec.get("safetyState", {}).get("eStop", "NONE") != "NONE"
         battery = float(rec["batteryState"]["batteryCharge"])
         r.battery_prev, r.battery = (r.battery if r.seen_t >= 0 else battery), battery
-        if r.speed < self.c.stop_speed:
+        if r.speed < self.c.stop_speed and not r.charging:    # the clock starts after charging
             r.stopped_since = t if r.stopped_since is None else r.stopped_since
         else:
             r.stopped_since = None
@@ -323,7 +323,7 @@ class Detector:
             if rid in edges:
                 continue                       # waits for someone, or gives way
             r = live[rid]
-            if r.estop or r.charging:
+            if r.estop:
                 continue                       # E-stop handled above
             if now - r.stopped_since >= c.lone_stop_s:
                 self._raise(SINGLE_STOP, rid, now, edges=real)

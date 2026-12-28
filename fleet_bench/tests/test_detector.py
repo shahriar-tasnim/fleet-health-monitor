@@ -51,6 +51,16 @@ def test_a_charging_robot_is_not_an_incident():
     assert run({"r1": parked(1.0, 0.0, charging=True), "r2": cruising(5.0)}, 60) == []
 
 
+def test_a_robot_leaving_its_charger_is_not_an_incident():
+    # Charges for 20 s, then stands still for 2 s more before it drives off.
+    def charger(t):
+        if t < 22:
+            return {"x": 1.0, "y": 0.0, "charging": t < 20}
+        return {"x": 1.0 + 0.3 * (t - 22), "y": 0.0, "v": 0.3}
+
+    assert run({"r1": charger, "r2": cruising(5.0)}, 60) == []
+
+
 def test_zone_estop_is_one_incident():
     alerts = run({"r1": lambda t: {"x": 0.0, "y": 0.0, "estop": t > 10},
                   "r2": lambda t: {"x": 2.0, "y": 0.0, "estop": t > 11},
