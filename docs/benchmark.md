@@ -265,7 +265,7 @@ python -m fleet_fastsim.run --layout factory_loop --robots 10 --traffic zones \
 Per CPU core it runs about 10× faster than real time at 10 robots and about 4× at 20
 (robot-to-robot checks grow with fleet size). The full grid (1,620 episodes of 8.5 min plus 18 training
 runs, 236 simulated hours) is roughly 40 CPU-hours: about 5 hours on an 8-core machine with
-`--jobs 8`. On ROS, in real time, it would be 236 hours divided by the parallel jobs.
+`--jobs 8` (or run it on GitHub: experiments/README.md). On ROS, in real time, it would be 236 hours divided by the parallel jobs.
 
 What differs from ROS: messages arrive at once and are never dropped, and nodes run one at a
 time in a fixed order, so a run is deterministic (the same schedule gives the same files).

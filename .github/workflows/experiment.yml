@@ -1,0 +1,93 @@
+name: Experiment
+
+on:
+  push:
+    branches: [paper-fixes]
+    paths: [experiments/run.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.matrix.outputs.name }}
+      jobs: ${{ steps.matrix.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: matrix
+        run: |
+          echo "name=$(jq -r .name experiments/run.json)" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(jq -c '[.layouts[] as $l | .robots[] as $r | .policies[] as $p | .seeds[] as $s
+            | {layout: $l, robots: $r, policy: $p, seeds: $s}]' experiments/run.json)" >> "$GITHUB_OUTPUT"
+
+  simulate:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyyaml scipy -e fleet_core -e "fleet_bench[ml]"
+      - name: Simulate and score
+        env:
+          LAYOUT: ${{ matrix.job.layout }}
+          ROBOTS: ${{ matrix.job.robots }}
+          POLICY: ${{ matrix.job.policy }}
+          SEEDS: ${{ matrix.job.seeds }}
+        run: |
+          python -m fleet_bench.grid plan --out grid --layouts "$LAYOUT" --robots "$ROBOTS" \
+            --policies "$POLICY" --seeds "$SEEDS"
+          python -m fleet_bench.grid run --out grid --jobs "$(nproc)"
+          test "$(ls grid/runs/*/done | wc -l)" = "$(jq '.runs | length' grid/plan.json)"
+          for q in 20 60 30; do   # 30 last: it leaves the incidents.json of the main cutoff
+            python -m fleet_bench.grid score --out grid --jobs "$(nproc)" --jam-s "$q"
+          done
+          git rev-parse HEAD > grid/commit.txt
+          tar --zstd --exclude=scene -cf raw.tar.zst grid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.name }}-rows-${{ matrix.job.layout }}-r${{ matrix.job.robots }}-${{ matrix.job.policy }}-${{ matrix.job.seeds }}
+          path: grid/*.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.name }}-raw-${{ matrix.job.layout }}-r${{ matrix.job.robots }}-${{ matrix.job.policy }}-${{ matrix.job.seeds }}
+          path: raw.tar.zst
+          compression-level: 0
+
+  tables:
+    needs: [plan, simulate]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install scipy -e fleet_bench
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ needs.plan.outputs.name }}-rows-*
+          path: rows
+      - name: Join the tables
+        run: |
+          mkdir tables
+          for f in results results_q20 results_q60 scenarios scenarios_q20 scenarios_q60; do
+            awk 'FNR > 1 || NR == 1' rows/*/"$f.csv" > "tables/$f.csv"
+          done
+          for q in 20 60 30; do python -m fleet_bench.grid summary --out tables --jam-s "$q"; done
+          cat tables/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.name }}-tables
+          path: tables

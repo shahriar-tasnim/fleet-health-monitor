@@ -1,0 +1,7 @@
+{
+  "name": "tune",
+  "layouts": ["factory_loop", "narrow_aisle"],
+  "robots": [10, 15, 20],
+  "policies": ["zones", "priority"],
+  "seeds": ["101-105"]
+}
