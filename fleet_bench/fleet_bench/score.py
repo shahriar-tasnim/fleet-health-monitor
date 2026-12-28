@@ -133,11 +133,12 @@ def score(incidents, alerts, robots, hours, grace_s=10.0):
         while ts[j] < t - FLOOD_WINDOW_S:
             j += 1
         peak = max(peak, k - j + 1)
-    by_label = {}
+    by_label, by_scenario = {}, {}
     for i in real:
-        s = by_label.setdefault(i.label, {"incidents": 0, "detected": 0})
-        s["incidents"] += 1
-        s["detected"] += bool(by_inc[i.iid])
+        for table, key in ((by_label, i.label), (by_scenario, i.sid or i.source)):
+            s = table.setdefault(key, {"incidents": 0, "detected": 0})
+            s["incidents"] += 1
+            s["detected"] += bool(by_inc[i.iid])
     return {
         "incidents": len(real), "benign_incidents": len(incidents) - len(real),
         "alerts": len(alerts), "detected": len(detected),
@@ -151,6 +152,7 @@ def score(incidents, alerts, robots, hours, grace_s=10.0):
         "alerts_per_detected_incident": true_alerts / len(detected) if detected else None,
         "peak_alerts_per_10min": peak,
         "by_label": by_label,
+        "by_scenario": by_scenario,
     }
 
 

@@ -19,6 +19,7 @@ against real ROS runs before relying on it (see docs/benchmark.md).
 import argparse
 import json
 import os
+import random
 import sys
 import time
 
@@ -59,6 +60,8 @@ def run(layout, robots, traffic, schedule, out, duration_s=None, cooldown_s=COOL
         sched = json.load(f)
     if duration_s is None:
         duration_s = float(sched["duration_s"]) + (cooldown_s if sched["injections"] else 0.0)
+    seed, offset = int(sched.get("seed", 0)) or 1, float(sched.get("start_offset", 0.0))
+    random.seed(seed)                                  # the robots' sensor noise
     fm.use(layout)
     _, robot_xml = write_scene(layout, os.path.join(SRC, "fleet_sim", "models"),
                                os.path.join(out, "scene"))
@@ -73,8 +76,8 @@ def run(layout, robots, traffic, schedule, out, duration_s=None, cooldown_s=COOL
     for i, rid in enumerate(ids):                      # as in fleet.launch.py
         make(RobotNode, {"robot_id": rid, "drain_rate": 0.7 + 0.15 * i, "peers": robots - 1,
                          "traffic": traffic, "model": robot_xml, "layout": layout,
-                         "jobs": True, "start_fraction": i / robots})
-    make(DispatcherNode, {"layout": layout})
+                         "jobs": True, "start_fraction": i / robots + offset})
+    make(DispatcherNode, {"layout": layout, "seed": seed})
     recorder = make(BenchRecorder, {"out_dir": out})
     if sched["injections"]:
         make(BenchInjector, {"schedule": schedule, "out_dir": out})

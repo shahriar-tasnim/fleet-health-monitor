@@ -206,11 +206,32 @@ gives no numeric gate values; ours are in `B5Config` (α = 0.01, stall rate 0.1 
 `fleet_bench.grid` plans, runs, scores and summarises the whole grid:
 
 ```bash
-python -m fleet_bench.grid plan --out grid --robots 10 15 20 --seeds 1-10 --hours 2
+python -m fleet_bench.grid plan --out grid --robots 10 15 20 --seeds 1-10
 python -m fleet_bench.grid run --out grid --jobs 8        # fast offline runner, no ROS needed
 python -m fleet_bench.grid run --out grid --jobs 2 --backend ros   # or real ROS 2, real time
 python -m fleet_bench.grid score --out grid --jobs 8      # no ROS
 python -m fleet_bench.grid summary --out grid             # grid/summary.md and summary.csv
+```
+
+**Short runs, one incident each.** For every layout, fleet size, policy and seed there are nine
+episodes of 8.5 minutes: one per scenario S2 to S9, and one with no fault. An episode is 3
+minutes of healthy traffic, an incident that starts within the next 2 minutes and lasts 30 to
+90 s, and what follows it. Each starts from a fresh fleet with its own order stream, start
+positions and timing. Earlier 40-minute development runs with many incidents each were no use:
+in 5 of 6 the fleet froze after an incident and stayed frozen, so later faults hit robots that
+were already stuck. A seed's nine episodes are scored together, so the seed is still the unit
+for means and tests.
+
+**When a queue is an incident.** A queue of two or more robots behind one robot is normal
+congestion if it clears within 30 s (`labels.JAM_S`), and otherwise a `single_robot_stop` of
+the robot at its head. The value comes from healthy traffic, not from any monitor's score: in
+8 fault-free runs of 40 minutes (factory_loop and narrow_aisle, 10 and 15 robots, both
+planners) the longest of 1,115 queues lasted 19.5 s. To show how much the choice matters,
+score again at other values; the results go to separate files:
+
+```bash
+python -m fleet_bench.grid score --out grid --jobs 8 --jam-s 20      # results_q20.csv
+python -m fleet_bench.grid summary --out grid --jam-s 20             # summary_q20.md
 ```
 
 `plan` also adds one fault-free 20-minute run per layout, size and policy, which B4 fits
@@ -224,8 +245,8 @@ nothing, deleting what it left behind, and `score` skips it until it is done. Gr
 before the `single_robot_stop` class existed carry the old labels: plan them again.
 
 `score` labels each
-run and scores V2, the reference detector, B1 and B2 at every timeout, B3, B4 and B5 into
-`results.csv`. `summary` reports mean ± 95 % CI over seeds per layout, policy and fleet size,
+episode and scores V2, the reference detector, B1 and B2 at every timeout, B3, B4 and B5 into
+`results.csv`, and counts detections per scenario in `scenarios.csv`. `summary` reports mean ± 95 % CI over seeds per layout, policy and fleet size,
 B1 and B2 at their best timeout per layout, and (with scipy) a paired Wilcoxon test of each
 monitor against the reference detector on per-run F1.
 
@@ -242,9 +263,9 @@ python -m fleet_fastsim.run --layout factory_loop --robots 10 --traffic zones \
 ```
 
 Per CPU core it runs about 10× faster than real time at 10 robots and about 4× at 20
-(robot-to-robot checks grow with fleet size). The full grid (180 runs × 2 h plus 18 training
-runs, 366 simulated hours) is roughly 60 CPU-hours: about 8 hours on an 8-core machine with
-`--jobs 8`. On ROS, in real time, it would be 366 hours divided by the parallel jobs.
+(robot-to-robot checks grow with fleet size). The full grid (1,620 episodes of 8.5 min plus 18 training
+runs, 236 simulated hours) is roughly 40 CPU-hours: about 5 hours on an 8-core machine with
+`--jobs 8`. On ROS, in real time, it would be 236 hours divided by the parallel jobs.
 
 What differs from ROS: messages arrive at once and are never dropped, and nodes run one at a
 time in a fixed order, so a run is deterministic (the same schedule gives the same files).

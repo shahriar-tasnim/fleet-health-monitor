@@ -48,9 +48,17 @@ def test_emergent_congestion_needs_queue_and_hold():
     assert label_run(short, []) == []                  # 10 s < hold_s
     lone = rows(0, 60, {"r2": "r1"})
     assert label_run(lone, []) == []                   # queue of one
-    long = rows(0, 30, {"r2": "r1", "r3": "r2"}) + rows(30.5, 50, {})
+    long = rows(0, 25, {"r2": "r1", "r3": "r2"}) + rows(25.5, 50, {})
     (i,) = label_run(long, [])
     assert (i.label, i.root, i.affected) == ("congestion", "r1", ("r1", "r2", "r3"))
+
+
+def test_a_queue_that_does_not_clear_is_an_incident_of_its_head():
+    data = rows(0, 40, {"r2": "r1", "r3": "r2"}) + rows(40.5, 60, {})
+    (i,) = label_run(data, [])
+    assert (i.label, i.root, i.source) == ("single_robot_stop", "r1", "emergent")
+    (i,) = label_run(data, [], jam_s=60.0)
+    assert i.label == "congestion"
 
 
 def test_queue_behind_injected_robot_is_not_also_congestion():

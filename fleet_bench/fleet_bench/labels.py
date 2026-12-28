@@ -15,7 +15,9 @@ Their root is the injected robot; affected robots are those that queued behind i
 
 Emergent incidents are found from the blocked_by graph when no injection explains them: a
 circle of robots each waiting for the next is a DEADLOCK; a queue of min_queue or more robots
-behind one root is CONGESTION (benign). Either must last hold_s to count. An emergent queue
+behind one root is CONGESTION (benign) if it clears within jam_s, and otherwise a SINGLE_STOP
+of its root. Either must last hold_s to count. jam_s comes from healthy traffic, not from any
+monitor's score: over 1,115 queues in fault-free runs the longest lasted 19.5 s. An emergent queue
 behind an injected robot, or a ring through one, belongs to that injection, not to a new
 incident; `ring` records whether robots really waited for each other in a circle, so an S2
 injection that never met an oncoming robot can be told apart from one that deadlocked.
@@ -28,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from .scenarios import CONGESTION, DEADLOCK, SINGLE_STOP, Injection
 from .vda import read_jsonl
 
+JAM_S = 30.0                    # a queue that lasts this long is an incident
 
 @dataclass
 class Incident:
@@ -74,10 +77,10 @@ def _order(r):
 
 class Labeller:
     def __init__(self, injections, hold_s=15.0, min_queue=2, clear_s=5.0, drain_s=120.0,
-                 stale_s=2.0):
+                 stale_s=2.0, jam_s=JAM_S):
         self.inj = sorted(injections, key=lambda i: i.t_on)
         self.hold_s, self.min_queue, self.clear_s = hold_s, min_queue, clear_s
-        self.drain_s, self.stale_s = drain_s, stale_s
+        self.drain_s, self.stale_s, self.jam_s = drain_s, stale_s, jam_s
         self.wait = {}                                  # robot -> (blocked_by, last row t)
         self.inj_affected = {i.iid: set(i.robots) for i in self.inj}
         self.inj_last = {i.iid: i.t_off for i in self.inj}
@@ -164,7 +167,9 @@ class Labeller:
             if ep.last - ep.first < self.hold_s:
                 continue
             n += 1
-            out.append(Incident(f"e{n:03d}", ep.label, ep.first, ep.last,
+            label = SINGLE_STOP if ep.label == CONGESTION and ep.last - ep.first >= self.jam_s \
+                else ep.label
+            out.append(Incident(f"e{n:03d}", label, ep.first, ep.last,
                                 "" if ep.label == DEADLOCK else ep.root,
                                 tuple(sorted(ep.members, key=_order)), "emergent",
                                 ring=ep.label == DEADLOCK))

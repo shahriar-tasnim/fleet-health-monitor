@@ -50,6 +50,8 @@ def make_nodes(context):
     layout = LaunchConfiguration("layout").perform(context)
     models = os.path.join(get_package_share_directory("fleet_sim"), "models")
     robot_ids = [f"r{i}" for i in range(1, count + 1)]
+    seed = int(LaunchConfiguration("seed").perform(context))
+    start_offset = float(LaunchConfiguration("start_offset").perform(context))
     mqtt_host = LaunchConfiguration("mqtt_host").perform(context)
     mqtt = {"mqtt_host": off_to_empty(mqtt_host),
             "mqtt_port": int(LaunchConfiguration("mqtt_port").perform(context))}
@@ -81,7 +83,8 @@ def make_nodes(context):
             "traffic": LaunchConfiguration("traffic").perform(context),
         }
         if jobs:
-            params.update(model=robot_xml, layout=layout, jobs=True, start_fraction=i / count)
+            params.update(model=robot_xml, layout=layout, jobs=True,
+                          start_fraction=i / count + start_offset)
         elif world == "factory":
             params.update(model=robot_xml, layout=layout, route=loop_route(i, count))
         else:
@@ -97,7 +100,7 @@ def make_nodes(context):
     if jobs:
         # The fleet manager: makes orders, assigns them, sends robots to charge.
         nodes.append(Node(package="fleet_sim", executable="dispatcher", name="fleet_dispatcher",
-                          parameters=[{"layout": layout}], output="screen"))
+                          parameters=[{"layout": layout, "seed": seed}], output="screen"))
     alerts_port = int(LaunchConfiguration("alerts_port").perform(context))
     if LaunchConfiguration("alerts").perform(context).lower() == "true":
         # Alerts to ntfy, the desktop and Grafana, with escalation (no account needed).
@@ -150,6 +153,11 @@ def generate_launch_description():
         DeclareLaunchArgument("traffic", default_value="zones",
                               description="merge-point rules: zones (reserved, first come "
                                           "first served) or priority (loop traffic first)"),
+        DeclareLaunchArgument("seed", default_value="1",
+                              description="random seed of the dispatcher's order stream"),
+        DeclareLaunchArgument("start_offset", default_value="0.0",
+                              description="jobs only: shift every start position this fraction "
+                                          "of the way round the loop"),
         DeclareLaunchArgument("metrics_port", default_value="8000",
                               description="monitor's Prometheus port (0 = off)"),
         DeclareLaunchArgument("control_port", default_value="8001",
