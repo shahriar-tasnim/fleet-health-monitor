@@ -17,7 +17,7 @@ Emergent incidents are found from the blocked_by graph when no injection explain
 circle of robots each waiting for the next is a DEADLOCK; a queue of min_queue or more robots
 behind one root is CONGESTION (benign) if it clears within jam_s, and otherwise a SINGLE_STOP
 of its root. Either must last hold_s to count. jam_s comes from healthy traffic, not from any
-monitor's score: over 1,115 queues in fault-free runs the longest lasted 19.5 s. An emergent queue
+monitor's score: over 5,310 queues in fault-free runs the longest lasted 29 s. An emergent queue
 behind an injected robot, or a ring through one, belongs to that injection, not to a new
 incident; `ring` records whether robots really waited for each other in a circle, so an S2
 injection that never met an oncoming robot can be told apart from one that deadlocked.
@@ -130,7 +130,8 @@ class Labeller:
         for ring in rings:
             if ring & explained:
                 continue
-            on[(DEADLOCK, ring)] = (min(ring, key=_order), set(ring), max(seen[r] for r in ring))
+            members = ring | {r for r, term in terminal.items() if term == ring}  # and its queue
+            on[(DEADLOCK, ring)] = (min(ring, key=_order), members, max(seen[r] for r in ring))
         queues = {}
         for r, term in terminal.items():
             if isinstance(term, str) and r not in explained:

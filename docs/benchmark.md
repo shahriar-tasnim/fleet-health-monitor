@@ -145,9 +145,11 @@ new, and a root whose inferred incident just ended raises no new inferred one fo
 also prints CPU time per tick for the cost metric.
 
 **Tuning discipline.** Thresholds so far were set on development runs on factory_loop and
-narrow_aisle only (seed 11 and earlier smoke seeds). cross_dock has not been looked at, so
-it is still clean for the held-out evaluation; keep it that way until the thresholds are
-frozen.
+narrow_aisle only (seed 11 and earlier smoke seeds). They were checked on 540 tuning episodes
+of those two layouts (seeds 101 to 105, experiments/README.md). 14 variants of the stop and
+giving-way rules, tried on seeds 101 and 102, gave a mean F1 between 0.884 and 0.898 against
+0.891 for the defaults, so the defaults were kept. **They are frozen at tag `paper-v1`.** The
+paper's runs use seeds 1 to 10, and cross_dock, which nobody looked at before the freeze.
 
 **First development numbers** (out of date, and not for the paper: these are the runs the
 thresholds were set on, and they were made while `driving` still meant "told to move" and
@@ -225,8 +227,8 @@ for means and tests.
 **When a queue is an incident.** A queue of two or more robots behind one robot is normal
 congestion if it clears within 30 s (`labels.JAM_S`), and otherwise a `single_robot_stop` of
 the robot at its head. The value comes from healthy traffic, not from any monitor's score: in
-8 fault-free runs of 40 minutes (factory_loop and narrow_aisle, 10 and 15 robots, both
-planners) the longest of 1,115 queues lasted 19.5 s. To show how much the choice matters,
+72 fault-free runs (factory_loop and narrow_aisle; 10, 15 and 20 robots; both planners) the
+longest of 5,310 queues lasted 11 s with 10 robots, 21.5 s with 15 and 29 s with 20. To show how much the choice matters,
 score again at other values; the results go to separate files:
 
 ```bash
@@ -275,4 +277,3 @@ scores agree, so a reviewer can see the shortcut does not change the result.
 ## Still to build
 
 - A few real-ROS runs to check the fast runner against.
-- Freeze the detector's thresholds, then the held-out evaluation on cross_dock.

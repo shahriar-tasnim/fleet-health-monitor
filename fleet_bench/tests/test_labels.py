@@ -43,6 +43,12 @@ def test_emergent_deadlock_ring():
     assert i.affected == ("r1", "r2") and i.start == 5.5 and i.end == 40.0
 
 
+def test_the_queue_behind_a_ring_is_affected_too():
+    data = rows(0, 40, {"r1": "r2", "r2": "r1", "r3": "r2"}) + rows(40.5, 60, {})
+    (i,) = label_run(data, [])
+    assert i.label == "deadlock" and i.ring and i.affected == ("r1", "r2", "r3")
+
+
 def test_emergent_congestion_needs_queue_and_hold():
     short = rows(0, 10, {"r2": "r1", "r3": "r2"}) + rows(10.5, 30, {})
     assert label_run(short, []) == []                  # 10 s < hold_s

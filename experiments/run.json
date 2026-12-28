@@ -1,7 +1,7 @@
 {
-  "name": "tune",
-  "layouts": ["factory_loop", "narrow_aisle"],
+  "name": "paper",
+  "layouts": ["factory_loop", "narrow_aisle", "cross_dock"],
   "robots": [10, 15, 20],
   "policies": ["zones", "priority"],
-  "seeds": ["101-105"]
+  "seeds": ["1-5", "6-10"]
 }
