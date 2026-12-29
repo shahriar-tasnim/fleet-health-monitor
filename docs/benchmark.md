@@ -213,6 +213,7 @@ python -m fleet_bench.grid run --out grid --jobs 8        # fast offline runner,
 python -m fleet_bench.grid run --out grid --jobs 2 --backend ros   # or real ROS 2, real time
 python -m fleet_bench.grid score --out grid --jobs 8      # no ROS
 python -m fleet_bench.grid summary --out grid             # grid/summary.md and summary.csv
+python -m fleet_bench.ablation --out grid --jobs 8        # the detector with one part off at a time
 ```
 
 **Short runs, one incident each.** For every layout, fleet size, policy and seed there are nine
